@@ -817,6 +817,14 @@ SKYLARK(PortalAuditPage, "audit")
 }
 
 // Self-tests for the portal bridge's pure parts (task 050): the host account lookup and adoption, which
+static void CallRequestCompleteObserver(Event<> fn)
+{
+	try {
+		fn();
+	}
+	catch(...) {}
+}
+
 // never create an account, and the return-port allowance. The cookie and central-session halves run
 // only on a live request and are covered by the scratch Aria matrix.
 bool SystemAuthSelfTests(const String& scratch_dir)

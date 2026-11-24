@@ -1,5 +1,6 @@
 #include "WebAccountsTotp.h"
 #include <WebAuth/WebAuthCrypto.h>
+#include <time.h>
 
 NAMESPACE_UPP
 
@@ -55,7 +56,7 @@ String TotpSecretGenerate()
 
 int64 TotpUnixNow()
 {
-	return GetUnixNow();
+	return (int64)time(nullptr);
 }
 
 static String HmacSha256Hex(const String& key, const String& data)

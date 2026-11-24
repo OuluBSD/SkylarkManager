@@ -107,6 +107,14 @@ bool SetFinancialsPassword(const String& username, const String& role,
 // Creates or updates an Atlas account on the composed atlas site. The role
 // "admin" may edit maps; any other role reads only. Requires ComposeEngineSites.
 bool SetAtlasPassword(const String& username, const String& role, const String& password, String& error);
+bool SetAnnotatePassword(const String& username, const String& role, const String& password, String& error);
+bool SetReviewPassword(const String& username, const String& role, const String& password, String& error);
+// VideoFeed (videofeed site, port 18440): roles viewer (watch, speed/pause/step) and admin (also channels, stop).
+bool SetVideoFeedPassword(const String& username, const String& role, const String& password, String& error);
+// Assistant (assistant site, port 18460): roles viewer and admin may both analyze game states.
+bool SetAssistantPassword(const String& username, const String& role, const String& password, String& error);
+// GuiParser (guiparser site, port 18450): roles viewer (watch, tune the detector) and admin (also start / stop the feed).
+bool SetGuiParserPassword(const String& username, const String& role, const String& password, String& error);
 
 // Creates or updates a MultiAtlas account. The "admin" role may administer
 // every ensemble; registry editor names continue to scope non-admin writes.

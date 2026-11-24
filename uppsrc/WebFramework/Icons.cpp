@@ -64,6 +64,9 @@ String VividIcon::Get(const String& name, int size, const String& color)
 	else if(name == "sliders" || name == "density") {
 		body = "<line x1=\"4\" y1=\"21\" x2=\"4\" y2=\"14\"/><line x1=\"4\" y1=\"10\" x2=\"4\" y2=\"3\"/><line x1=\"12\" y1=\"21\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"3\"/><line x1=\"20\" y1=\"21\" x2=\"20\" y2=\"16\"/><line x1=\"20\" y1=\"12\" x2=\"20\" y2=\"3\"/><line x1=\"1\" y1=\"14\" x2=\"7\" y2=\"14\"/><line x1=\"9\" y1=\"8\" x2=\"15\" y2=\"8\"/><line x1=\"17\" y1=\"16\" x2=\"23\" y2=\"16\"/>";
 	}
+	else if(name == "video" || name == "camera") {
+		body = "<rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\"/><path d=\"M22 8l-6 4 6 4z\"/>";
+	}
 	else if(name == "volume") {
 		body = "<polygon points=\"11 5 6 9 2 9 2 15 6 15 11 19 11 5\"/><path d=\"M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07\"/>";
 	}
@@ -126,6 +129,7 @@ Vector<String> VividIcon::ListNames()
 	list.Add("palette");
 	list.Add("layout");
 	list.Add("density");
+	list.Add("video");
 	list.Add("volume");
 	list.Add("chevron-down");
 	list.Add("chevron-right");

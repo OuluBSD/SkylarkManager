@@ -93,6 +93,7 @@ static const int   SSO_SUPPRESS_DAYS = 30;
 //   channels     viewer     read-only; no write role exists to grant.
 //   videofeed    viewer     watch the live stream, speed / pause / step; channels and stop need admin.
 //   assistant    viewer     display-only poker suggestions; nothing is written.
+//   guiparser    viewer     watch the detected table windows and tune the detector; the feed needs admin.
 //   AnnotateApp  annotator  view and edit datasets, window classes, frames and regions.
 //   ReviewApp    reviewer   review dataset labels, window classes and proposals.
 //   privatehub, taskfoundry, youtubeplanner, meta: no provisioning (private or write roles,
@@ -102,7 +103,7 @@ static String SsoDefaultRole(const String& site_id)
 	String s = ToLower(site_id);
 	if(s == "atlas" || s == "science")
 		return "reader";
-	if(s == "financials" || s == "channels" || s == "videofeed" || s == "assistant")
+	if(s == "financials" || s == "channels" || s == "videofeed" || s == "assistant" || s == "guiparser")
 		return "viewer";
 	if(s == "annotateapp" || s == "annotate")
 		return "annotator";

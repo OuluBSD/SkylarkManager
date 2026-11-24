@@ -13,6 +13,11 @@ static String SiteIcon(const String& id)
 	if(id == "channels") return "chat";
 	if(id == "financials") return "database";
 	if(id == "youtubeplanner") return "file-text";
+	if(id == "AnnotateApp") return "edit";
+	if(id == "ReviewApp") return "check-circle";
+	if(id == "videofeed") return "video";
+	if(id == "assistant") return "agent";
+	if(id == "guiparser") return "layout";
 	return "layers";
 }
 
@@ -259,11 +264,25 @@ String RenderPortalShell(const String& selected, const UserSession& sess,
 
 SKYLARK(PortalShellPage, "")
 {
+	String app = http["app"];
+	String origin = TheWebEngine().PortalOrigin();
+	String host = ToLower(http.GetHeader("host"));
+	// The loopback shell would embed a cross-site login frame and lose its Strict session cookie.
+	Vector<String> loopback = Split("127.0.0.1 localhost [::1]", ' ');
+	int scheme_end = origin.Find("://");
+	if(TheWebEngine().MetaSso() && scheme_end >= 0) {
+		String authority = ToLower(origin.Mid(scheme_end + 3));
+		for(const String& local : loopback)
+			if((host == local || host.StartsWith(local + ":")) && authority != host) {
+				http.Redirect(origin + (app.IsEmpty() ? String("/") : "/?app=" + UrlEncode(app)));
+				return;
+			}
+	}
 	// A MetaAccount session that matches a portal account signs the shell in (task 050).
 	UserSession sess = SystemAuthService::GetCurrentSession(http);
 	if(!sess.is_authenticated)
 		sess = SystemAuthService::BridgeMetaSession(http, false);
-	http.ContentType("text/html; charset=utf-8") << RenderPortalShell(http["app"],
+	http.ContentType("text/html; charset=utf-8") << RenderPortalShell(app,
 	                                                               sess,
 	                                                               TheWebEngine().ListSites(),
 	                                                               SystemAuthService::ExtractCookie(http, "wf_theme"),

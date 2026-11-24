@@ -30,7 +30,12 @@ uses
 	ForgeCore,
 	SourceForgeForge,
 	WebFramework,
-	WebAppHost;
+	WebAppHost,
+	AnnotateApp,
+	ReviewApp,
+	VideoFeedApp,
+	AssistantApp,
+	GuiParserApp;
 
 file
 	AGENTS.md,

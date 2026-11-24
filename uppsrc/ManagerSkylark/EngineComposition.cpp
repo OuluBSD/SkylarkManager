@@ -286,12 +286,23 @@ bool ComposeWebApps(WebEngineHost& host, EngineSiteBackends& owned, int stock_po
 	ws.SetAppPort("science", cfg.science_port);
 	ws.SetSetting("science", "corpus", cfg.science_corpus);
 	ws.SetAppPort("taskfoundry", cfg.taskfoundry_port);
+	for(const char *id : { "AnnotateApp", "ReviewApp", "videofeed", "assistant", "guiparser" }) {
+		if(origins.Find(id) >= 0)
+			ws.origins.GetAdd(id) = origins.Get(id);
+		else
+			ws.origins.GetAdd(id) = PublicOrigin(cfg.public_host, String(id) == "AnnotateApp" ? 18430 : String(id) == "videofeed" ? 18440 : String(id) == "assistant" ? 18460 : String(id) == "guiparser" ? 18450 : 18420);
+	}
 	ws.SetAppPort("atlas", cfg.atlas_port);
 	ws.SetAppPort("multiatlas", cfg.multiatlas_port);
 	ws.SetAppPort("financials", cfg.financials_port);
 	ws.SetAppPort("youtubeplanner", cfg.youtubeplanner_port);
+	ws.SetAppPort("AnnotateApp", 18430);
+	ws.SetAppPort("ReviewApp", 18420);
+	ws.SetAppPort("videofeed", 18440);
+	ws.SetAppPort("assistant", 18460);
+	ws.SetAppPort("guiparser", 18450);
 	ws.UseGrants(~owned.grants);
-	for(const char *id : { "privatehub", "meta", "science", "taskfoundry", "channels", "company", "atlas", "multiatlas", "financials", "youtubeplanner" })
+	for(const char *id : { "privatehub", "meta", "science", "taskfoundry", "channels", "company", "atlas", "multiatlas", "financials", "youtubeplanner", "AnnotateApp", "ReviewApp", "videofeed", "assistant", "guiparser" })
 		if(!ws.Enable(id, error))
 			return false;
 	return ws.Compose(host, error);
@@ -369,6 +380,46 @@ bool SetAtlasPassword(const String& username, const String& role, const String& 
 	if(!role.IsEmpty())
 		roles.Add(role);
 	return SetEngineUser("atlas", username, password, roles, error);
+}
+
+bool SetAnnotatePassword(const String& username, const String& role, const String& password, String& error)
+{
+	Vector<String> roles;
+	if(!role.IsEmpty()) roles.Add(role);
+	else roles.Add("admin");
+	return SetEngineUser("AnnotateApp", username, password, roles, error);
+}
+
+bool SetReviewPassword(const String& username, const String& role, const String& password, String& error)
+{
+	Vector<String> roles;
+	if(!role.IsEmpty()) roles.Add(role);
+	else roles.Add("admin");
+	return SetEngineUser("ReviewApp", username, password, roles, error);
+}
+
+bool SetVideoFeedPassword(const String& username, const String& role, const String& password, String& error)
+{
+	Vector<String> roles;
+	if(!role.IsEmpty()) roles.Add(role);
+	else roles.Add("admin");
+	return SetEngineUser("videofeed", username, password, roles, error);
+}
+
+bool SetGuiParserPassword(const String& username, const String& role, const String& password, String& error)
+{
+	Vector<String> roles;
+	if(!role.IsEmpty()) roles.Add(role);
+	else roles.Add("admin");
+	return SetEngineUser("guiparser", username, password, roles, error);
+}
+
+bool SetAssistantPassword(const String& username, const String& role, const String& password, String& error)
+{
+	Vector<String> roles;
+	if(!role.IsEmpty()) roles.Add(role);
+	else roles.Add("admin");
+	return SetEngineUser("assistant", username, password, roles, error);
 }
 
 bool SetMultiAtlasPassword(const String& username, const String& role, const String& password, String& error)

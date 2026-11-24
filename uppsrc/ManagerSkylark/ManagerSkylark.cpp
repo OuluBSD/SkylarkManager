@@ -134,6 +134,16 @@ bool ManagerSkylarkApp::Initialize(const Vector<String>& args)
 	cla.AddArg("github-backend", 0, "GitHub backend: gh (argv-only gh CLI, default) or emulated (local file-backed emulation, no network)", true, "gh|emulated");
 	cla.AddArg("github-store", 0, "Emulated GitHub store directory (default <site-dir>/github)", true, "directory");
 	cla.AddArg("set-science-user", 0, "Create/update a Science author account with hidden prompt (or MANAGERSKYLARK_SCIENCE_PASSWORD)", true, "username");
+	cla.AddArg("set-annotate-user", 0, "Create/update an AnnotateApp account with hidden prompt (or MANAGERSKYLARK_ANNOTATE_PASSWORD)", true, "username");
+	cla.AddArg("annotate-role", 0, "Role for --set-annotate-user (default admin; other: annotator)", true, "role");
+	cla.AddArg("set-review-user", 0, "Create/update a ReviewApp account with hidden prompt (or MANAGERSKYLARK_REVIEW_PASSWORD)", true, "username");
+	cla.AddArg("review-role", 0, "Role for --set-review-user (default admin; other: reviewer)", true, "role");
+	cla.AddArg("set-videofeed-user", 0, "Create/update a VideoFeed account with hidden prompt (or MANAGERSKYLARK_VIDEOFEED_PASSWORD)", true, "username");
+	cla.AddArg("videofeed-role", 0, "Role for --set-videofeed-user (default admin; other: viewer)", true, "role");
+	cla.AddArg("set-assistant-user", 0, "Create/update an Assistant account with hidden prompt (or MANAGERSKYLARK_ASSISTANT_PASSWORD)", true, "username");
+	cla.AddArg("assistant-role", 0, "Role for --set-assistant-user (default admin; other: viewer)", true, "role");
+	cla.AddArg("set-guiparser-user", 0, "Create/update a GuiParser account with hidden prompt (or MANAGERSKYLARK_GUIPARSER_PASSWORD)", true, "username");
+	cla.AddArg("guiparser-role", 0, "Role for --set-guiparser-user (default admin; other: viewer)", true, "role");
 
 	if(!cla.Parse(args))
 		return false;
@@ -376,6 +386,86 @@ bool ManagerSkylarkApp::Initialize(const Vector<String>& args)
 				return false;
 			}
 			Cout() << "Configured Atlas account '" << atl_user << "'\n";
+			fflush(stdout);
+			_exit(0);
+		}
+
+		String ann_user = cla.GetArg("set-annotate-user");
+		if(!ann_user.IsEmpty()) {
+			String password;
+			if(!ReadEnginePassword("MANAGERSKYLARK_ANNOTATE_PASSWORD", "New AnnotateApp password: ", password))
+				return false;
+			String error;
+			String ann_role = cla.GetArg("annotate-role").IsEmpty() ? String("admin") : cla.GetArg("annotate-role");
+			if(!SetAnnotatePassword(ann_user, ann_role, password, error)) {
+				Cerr() << "Failed to write AnnotateApp credentials: " << error << "\n";
+				return false;
+			}
+			Cout() << "Configured AnnotateApp account '" << ann_user << "'\n";
+			fflush(stdout);
+			_exit(0);
+		}
+
+		String rev_user = cla.GetArg("set-review-user");
+		if(!rev_user.IsEmpty()) {
+			String password;
+			if(!ReadEnginePassword("MANAGERSKYLARK_REVIEW_PASSWORD", "New ReviewApp password: ", password))
+				return false;
+			String error;
+			String rev_role = cla.GetArg("review-role").IsEmpty() ? String("admin") : cla.GetArg("review-role");
+			if(!SetReviewPassword(rev_user, rev_role, password, error)) {
+				Cerr() << "Failed to write ReviewApp credentials: " << error << "\n";
+				return false;
+			}
+			Cout() << "Configured ReviewApp account '" << rev_user << "'\n";
+			fflush(stdout);
+			_exit(0);
+		}
+
+		String vf_user = cla.GetArg("set-videofeed-user");
+		if(!vf_user.IsEmpty()) {
+			String password;
+			if(!ReadEnginePassword("MANAGERSKYLARK_VIDEOFEED_PASSWORD", "New VideoFeed password: ", password))
+				return false;
+			String error;
+			String vf_role = cla.GetArg("videofeed-role").IsEmpty() ? String("admin") : cla.GetArg("videofeed-role");
+			if(!SetVideoFeedPassword(vf_user, vf_role, password, error)) {
+				Cerr() << "Failed to write VideoFeed credentials: " << error << "\n";
+				return false;
+			}
+			Cout() << "Configured VideoFeed account '" << vf_user << "'\n";
+			fflush(stdout);
+			_exit(0);
+		}
+
+		String as_user = cla.GetArg("set-assistant-user");
+		if(!as_user.IsEmpty()) {
+			String password;
+			if(!ReadEnginePassword("MANAGERSKYLARK_ASSISTANT_PASSWORD", "New Assistant password: ", password))
+				return false;
+			String error;
+			String as_role = cla.GetArg("assistant-role").IsEmpty() ? String("admin") : cla.GetArg("assistant-role");
+			if(!SetAssistantPassword(as_user, as_role, password, error)) {
+				Cerr() << "Failed to write Assistant credentials: " << error << "\n";
+				return false;
+			}
+			Cout() << "Configured Assistant account '" << as_user << "'\n";
+			fflush(stdout);
+			_exit(0);
+		}
+
+		String gp_user = cla.GetArg("set-guiparser-user");
+		if(!gp_user.IsEmpty()) {
+			String password;
+			if(!ReadEnginePassword("MANAGERSKYLARK_GUIPARSER_PASSWORD", "New GuiParser password: ", password))
+				return false;
+			String error;
+			String gp_role = cla.GetArg("guiparser-role").IsEmpty() ? String("admin") : cla.GetArg("guiparser-role");
+			if(!SetGuiParserPassword(gp_user, gp_role, password, error)) {
+				Cerr() << "Failed to write GuiParser credentials: " << error << "\n";
+				return false;
+			}
+			Cout() << "Configured GuiParser account '" << gp_user << "'\n";
 			fflush(stdout);
 			_exit(0);
 		}
