@@ -1,0 +1,11 @@
+description "Assistant: interactive poker game-state form (heads-up and multiway) and the suggestions of the BrownBear PokerAssistant (DeepCFR, Slumbot, equity), WebApp assistant\377";
+
+uses
+	Core,
+	WebAppHost;
+
+file
+	AssistantApp.h,
+	AssistantApp.cpp,
+	AssistantAppWeb.icpp,
+	AssistantScript.cpp;

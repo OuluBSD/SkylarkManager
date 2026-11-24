@@ -1,0 +1,155 @@
+#include "AssistantApp.h"
+#include <WebAppHost/WebAppHost.h>
+
+NAMESPACE_UPP
+
+// WebApp "assistant" (port 18460): a game-state form and the suggestions of the PokerAssistant.
+// Roles: viewer and admin may both analyze; the page and every route need one of them. Mutations (the analysis is a
+// POST) carry the engine's CSRF token. The suggestions are display-only.
+
+static const char *AssistantBrand = "Assistant";
+
+static bool HasRole(WebRequest& r)
+{
+	return r.HasUser() && (FindIndex(r.User().roles, String("viewer")) >= 0 || FindIndex(r.User().roles, String("admin")) >= 0);
+}
+
+static ValueMap Err(const String& error)
+{
+	ValueMap e;
+	e.Add("ok", false);
+	e.Add("error", error);
+	return e;
+}
+
+static bool Require(WebRequest& r)
+{
+	if(HasRole(r)) return true;
+	r.Json(Err("viewer or admin role required"), r.HasUser() ? 403 : 401);
+	return false;
+}
+
+static void ApiAnalyze(WebRequest& r)
+{
+	if(!Require(r)) return;
+	String body = r.Body();
+	if(body.GetCount() > AssistantService::MaxStateBytes) { r.Json(Err("the game state is too large"), 413); return; }
+	Value v;
+	try { v = ParseJSON(body); }
+	catch(Exc&) { r.Json(Err("body must be a JSON game state"), 400); return; }
+	if(!v.Is<ValueMap>()) { r.Json(Err("body must be a JSON object"), 400); return; }
+	String error;
+	String out = AssistantService::The().Analyze(body, error);
+	if(out.IsEmpty()) { r.Json(Err(error), error.Find("too many") >= 0 ? 429 : 503); return; }
+	Value rep;
+	try { rep = ParseJSON(out); }
+	catch(Exc&) { r.Json(Err("the assistant returned an unreadable answer"), 502); return; }
+	bool ok = rep.Is<ValueMap>() && (bool)ValueMap(rep)["ok"];
+	if(!ok) r.Status(400, "Invalid game state");
+	r.Plain(out, "application/json; charset=UTF-8");
+}
+
+static void ApiPresets(WebRequest& r)
+{
+	if(!Require(r)) return;
+	ValueArray a;
+	for(const Tuple<String, String>& p : AssistantService::Presets()) {
+		ValueMap m;
+		m.Add("title", p.a);
+		m.Add("state", ParseJSON(p.b));
+		a.Add(m);
+	}
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("available", AssistantService::The().Available());
+	out.Add("presets", a);
+	r.Json(out);
+}
+
+extern const char *AssistantScript();
+
+static void ScriptRoute(WebRequest& r)
+{
+	r.Plain(AssistantScript(), "application/javascript; charset=UTF-8");
+}
+
+static const char *PageStyle = R"(<style>
+.as-grid{display:grid;grid-template-columns:minmax(340px,1fr) minmax(340px,1.2fr);gap:16px}
+@media(max-width:1000px){.as-grid{grid-template-columns:1fr}}
+.as-card{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:12px;margin-bottom:12px}
+.as-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.as-row label{display:flex;gap:4px;align-items:center}
+.as-row input[type=text],.as-row input[type=number],.as-row select{padding:4px 6px}
+table.as-players{border-collapse:collapse;width:100%}
+table.as-players td,table.as-players th{padding:3px 4px;text-align:left}
+table.as-players input[type=number]{width:5.5em}
+table.as-players input[type=text]{width:7em}
+.as-bar{height:14px;background:rgba(128,128,128,.25);border-radius:3px;position:relative;min-width:120px}
+.as-bar>span{display:block;height:100%;border-radius:3px}
+.as-fold{background:#c0504d}.as-check,.as-call{background:#4f81bd}.as-bet,.as-raise{background:#9bbb59}.as-allin{background:#f79646}
+.as-opts td{padding:2px 8px 2px 0;vertical-align:middle}
+.as-badge{font-size:.8em;padding:1px 7px;border-radius:8px;background:#444;color:#eee}
+.as-warn{color:#d9822b}
+.as-muted{opacity:.7}
+.as-err{color:#e55;font-weight:bold}
+#as-board input{width:3.2em;text-align:center;font-family:monospace}
+</style>)";
+
+static String PageBody(WebRequest& r)
+{
+	String h;
+	h << PageStyle
+	  << "<p class=\"as-muted\">Display-only suggestions: nothing here acts on a table. Cards are written like <code>Ah</code>, <code>Td</code>, <code>7c</code>.</p>"
+	  << "<div class=\"as-grid\"><div>"
+	  << "<div class=\"as-card\"><h3>Game state</h3>"
+	  << "<div class=\"as-row\"><label>Preset <select id=\"as-preset\"><option value=\"\">(custom)</option></select></label>"
+	  << "<label>Game <select id=\"as-game\"><option value=\"nlth\">No-limit (nlth)</option><option value=\"hulhe\">Fixed-limit HU (hulhe)</option></select></label></div>"
+	  << "<div class=\"as-row\"><label>Big blind <input type=\"number\" id=\"as-bb\" value=\"1\" step=\"any\" min=\"0\"></label>"
+	  << "<label>Pot (incl. bets) <input type=\"number\" id=\"as-pot\" step=\"any\" min=\"0\"></label>"
+	  << "<label>Dealer seat <input type=\"number\" id=\"as-dealer\" min=\"0\" max=\"9\" style=\"width:4em\"></label></div>"
+	  << "<div class=\"as-row\"><label>Hero seat <input type=\"number\" id=\"as-hero\" min=\"1\" max=\"9\" value=\"1\" style=\"width:4em\"></label>"
+	  << "<label>Hero cards <input type=\"text\" id=\"as-hole\" size=\"7\" placeholder=\"Ah Kd\"></label></div>"
+	  << "<div class=\"as-row\" id=\"as-board\">Board: Flop <input type=\"text\" maxlength=\"2\" data-i=\"0\"><input type=\"text\" maxlength=\"2\" data-i=\"1\"><input type=\"text\" maxlength=\"2\" data-i=\"2\">"
+	  << " Turn <input type=\"text\" maxlength=\"2\" data-i=\"3\"> River <input type=\"text\" maxlength=\"2\" data-i=\"4\"></div>"
+	  << "<h4>Players</h4><table class=\"as-players\"><thead><tr><th>Seat</th><th>Name</th><th>Stack</th><th>Bet</th><th>Folded</th><th></th></tr></thead><tbody id=\"as-players\"></tbody></table>"
+	  << "<div class=\"as-row\"><button id=\"as-add\">Add player</button><button id=\"as-hu\">Heads-up</button><button id=\"as-3way\">3-way</button><button id=\"as-6max\">6-max</button></div>"
+	  << "</div>"
+	  << "<div class=\"as-card\"><h4>HULHE observation (JSON, fixed-limit only)</h4><textarea id=\"as-hulhe\" rows=\"4\" style=\"width:100%\" placeholder=\"exact ACPC observation for the Slumbot assistant\"></textarea></div>"
+	  << "<div class=\"as-row\"><button id=\"as-analyze\"><b>Analyze</b></button><button id=\"as-json-toggle\">Show JSON</button><span id=\"as-status\" class=\"as-badge\">ready</span></div>"
+	  << "<pre id=\"as-json\" style=\"display:none;max-height:300px;overflow:auto\"></pre>"
+	  << "<div id=\"as-msg\" class=\"as-err\"></div></div><div>"
+	  << "<div id=\"as-result\" class=\"as-muted\">Set the game state and press Analyze.</div></div></div>"
+	  << "<script>window.AS={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url("")) << "\"};</script>"
+	  << "<script src=\"" << WebAppEscape(r.Site().Url("js/assistant")) << "\"></script>";
+	return h;
+}
+
+static void PageIndex(WebRequest& r)
+{
+	if(!HasRole(r)) {
+		WebAppRenderPage(r, AssistantBrand, "Poker assistant", "<p>A viewer or admin role is required.</p>" + WebAppSignInHint(r));
+		return;
+	}
+	WebAppRenderPage(r, AssistantBrand, "Poker assistant", PageBody(r));
+}
+
+class AssistantWebApp : public WebApp {
+public:
+	String         Id() const override { return "assistant"; }
+	String         Title() const override { return "Assistant"; }
+	int            DefaultPort() const override { return 18460; }
+	Vector<String> Roles() const override { Vector<String> v; v.Add("viewer"); v.Add("admin"); return v; }
+
+	void Install(EngineSite& site, WebAppContext& ctx) override {
+		site.Router().Add("GET", "", PageIndex);
+		site.Router().Add("GET", "js/assistant", ScriptRoute);
+		site.Router().Add("GET", "api/presets", ApiPresets);
+		site.Router().Add("POST", "api/analyze", ApiAnalyze);
+	}
+};
+
+INITBLOCK {
+	RegisterWebapp<AssistantWebApp>("assistant");
+}
+
+END_UPP_NAMESPACE
