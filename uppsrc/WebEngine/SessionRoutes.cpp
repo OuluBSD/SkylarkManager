@@ -91,14 +91,23 @@ static const int   SSO_SUPPRESS_DAYS = 30;
 //   financials   viewer     ledger:read only; finance is never granted by consent.
 //   science      reader     author needs science-author; public reads only.
 //   channels     viewer     read-only; no write role exists to grant.
+//   videofeed    viewer     watch the live stream, speed / pause / step; channels and stop need admin.
+//   assistant    viewer     display-only poker suggestions; nothing is written.
+//   AnnotateApp  annotator  view and edit datasets, window classes, frames and regions.
+//   ReviewApp    reviewer   review dataset labels, window classes and proposals.
 //   privatehub, taskfoundry, youtubeplanner, meta: no provisioning (private or write roles,
 //   or no login role needed, or the identity provider itself).
 static String SsoDefaultRole(const String& site_id)
 {
-	if(site_id == "atlas" || site_id == "science")
+	String s = ToLower(site_id);
+	if(s == "atlas" || s == "science")
 		return "reader";
-	if(site_id == "financials" || site_id == "channels")
+	if(s == "financials" || s == "channels" || s == "videofeed" || s == "assistant")
 		return "viewer";
+	if(s == "annotateapp" || s == "annotate")
+		return "annotator";
+	if(s == "reviewapp" || s == "review")
+		return "reviewer";
 	return String();
 }
 
