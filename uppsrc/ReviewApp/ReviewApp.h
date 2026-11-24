@@ -36,7 +36,11 @@ struct ReviewItem : Moveable<ReviewItem> {
 	String proposed_label;    // label id, or empty
 	String status;            // "open" until decided, then the decision name
 	String label;             // the confirmed or corrected label id, or empty
-	String text;              // free text from the reviewer
+	String text;              // free text from the reviewer (the exact OCR string)
+	String region;            // optional crop region class: card_rank, bet_amount, ... (filter in the grid)
+	String window;            // optional window class name the crop came from
+	int    count = 0;         // optional number of crops this representative stands for
+	String ocr_raw;           // optional raw OCR reading of the crop (shown on the tile)
 	String reviewer;          // reviewer id of the last decision
 	String revision;          // from the envelope; not stored in the data
 
@@ -48,6 +52,10 @@ struct ReviewItem : Moveable<ReviewItem> {
 		  ("status", status)
 		  ("label", label)
 		  ("text", text)
+		  ("region", region)
+		  ("window", window)
+		  ("count", count)
+		  ("ocr_raw", ocr_raw)
 		  ("reviewer", reviewer)
 		;
 	}
@@ -70,6 +78,10 @@ public:
 	// Labels. expected_revision is RecordAbsent() for a new label, else the current revision.
 	StoreResult PutLabel(const ReviewLabel& label, const String& expected_revision);
 	StoreResult GetLabel(const String& id, ReviewLabel& out);
+	// Creates the PKR action classes (fold, all_in, small_blind, big_blind, sitout, gain, chance, other)
+	// that are missing from the label set. The canonical text of a class is its name; gain, chance and
+	// other require the exact text. Existing labels are left alone. Returns how many were created.
+	StoreResult SeedActionLabels(int& created);
 	StoreResult ListLabels(Vector<ReviewLabel>& out);
 
 	// Adds an open item. The item id must be new; the proposed label, when set, must be a known label.

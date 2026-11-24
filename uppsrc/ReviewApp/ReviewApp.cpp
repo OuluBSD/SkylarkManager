@@ -34,6 +34,29 @@ StoreResult ReviewQueue::PutLabel(const ReviewLabel& label, const String& expect
 	return labels.Put(label.id, json, expected_revision, revision);
 }
 
+StoreResult ReviewQueue::SeedActionLabels(int& created)
+{
+	static const struct { const char *id, *name; bool text; } kinds[] = {
+		{ "fold", "FOLD", false }, { "all_in", "ALL-IN", false }, { "small_blind", "SMALL BLIND", false },
+		{ "big_blind", "BIG BLIND", false }, { "sitout", "SIT OUT", false },
+		{ "gain", "gain", true }, { "chance", "chance", true }, { "other", "other", true } };
+	created = 0;
+	for(const auto& k : kinds) {
+		ReviewLabel have;
+		if(GetLabel(k.id, have))
+			continue;
+		ReviewLabel l;
+		l.id = k.id;
+		l.name = k.name;
+		l.requires_text = k.text;
+		StoreResult s = PutLabel(l, RecordAbsent());
+		if(!s)
+			return s;
+		created++;
+	}
+	return true;
+}
+
 StoreResult ReviewQueue::GetLabel(const String& id, ReviewLabel& out)
 {
 	String json, revision;
@@ -78,8 +101,16 @@ StoreResult ReviewQueue::Enqueue(const ReviewItem& in)
 		if(!GetLabel(in.proposed_label, l))
 			return "unknown label '" + in.proposed_label + "'";
 	}
+	if(!ValidText(in.region, 64) || !ValidText(in.window, 64) || !ValidText(in.ocr_raw, 500))
+		return "region and window are at most 64 bytes, ocr_raw at most 500 bytes";
+	if(in.count < 0)
+		return "count must not be negative";
 	ReviewItem item;
 	item.id = in.id;
+	item.region = in.region;
+	item.window = in.window;
+	item.count = in.count;
+	item.ocr_raw = in.ocr_raw;
 	item.image_blob = in.image_blob;
 	item.source_ref = in.source_ref;
 	item.proposed_label = in.proposed_label;

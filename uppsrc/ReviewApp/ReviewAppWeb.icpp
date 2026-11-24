@@ -58,6 +58,10 @@ static ValueMap ItemValue(const ReviewItem& it)
 	m.Add("status", it.status);
 	m.Add("label", it.label);
 	m.Add("text", it.text);
+	m.Add("region", it.region);
+	m.Add("window", it.window);
+	m.Add("count", it.count);
+	m.Add("ocr_raw", it.ocr_raw);
 	m.Add("reviewer", it.reviewer);
 	m.Add("revision", it.revision);
 	return m;
@@ -118,6 +122,10 @@ static void ItemEnqueue(WebRequest& r)
 	it.image_blob = r.Param("image_blob");
 	it.source_ref = r.Param("source_ref");
 	it.proposed_label = r.Param("proposed_label");
+	it.region = r.Param("region");
+	it.window = r.Param("window");
+	it.count = r.Param("count").IsEmpty() ? 0 : r.IntParam("count");
+	it.ocr_raw = r.Param("ocr_raw");
 	StoreResult s = q.Enqueue(it);
 	if(!s) { r.Json(Err(s.error), ErrorCode(s)); return; }
 	r.Json(ItemValue(it), 201);
@@ -142,6 +150,19 @@ static void LabelsList(WebRequest& r)
 	ValueMap out;
 	out.Add("ok", true);
 	out.Add("labels", rows);
+	r.Json(out);
+}
+
+static void LabelsSeed(WebRequest& r)
+{
+	if(!HasRole(r, AdminRoles())) { r.Json(Err("admin role required"), r.HasUser() ? 403 : 401); return; }
+	ReviewQueue q(r.Site().id, r.Site().data_root);
+	int created = 0;
+	StoreResult s = q.SeedActionLabels(created);
+	if(!s) { r.Json(Err(s.error), 400); return; }
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("created", created);
 	r.Json(out);
 }
 
@@ -176,7 +197,7 @@ static bool PageGate(WebRequest& r, const String& title)
 
 static String StatusLink(WebRequest& r, const String& status)
 {
-	return "<a href=\"" + WebAppEscape(r.Site().Url("") + "?status=" + status) + "\">"
+	return "<a href=\"" + WebAppEscape(r.Site().Url("table") + "?status=" + status) + "\">"
 	       + WebAppEscape(status.IsEmpty() ? String("all") : status) + "</a> ";
 }
 
@@ -195,6 +216,7 @@ static void PageList(WebRequest& r)
 		return;
 	}
 	String b;
+	b << "<p><a href=\"" << WebAppEscape(r.Site().Url("")) << "\">Grid view</a></p>";
 	b << "<p>Show: " << StatusLink(r, "") << StatusLink(r, "open") << StatusLink(r, "accept")
 	  << StatusLink(r, "correct") << StatusLink(r, "reject") << StatusLink(r, "uncertain") << "</p>";
 	b << "<table><tr><th>Item</th><th>Status</th><th>Proposed</th><th>Label</th><th>Reviewer</th><th>Revision</th></tr>";
@@ -204,13 +226,69 @@ static void PageList(WebRequest& r)
 		  << "</td><td>" << WebAppEscape(it.label) << "</td><td>" << WebAppEscape(it.reviewer)
 		  << "</td><td>" << WebAppEscape(it.revision) << "</td></tr>";
 	b << "</table><p>" << page.total << " matching items";
-	String base = r.Site().Url("") + "?status=" + status + "&offset=";
+	String base = r.Site().Url("table") + "?status=" + status + "&offset=";
 	if(offset > 0)
 		b << " <a href=\"" << WebAppEscape(base + AsString(max(0, offset - limit))) << "\">Previous</a>";
 	if(offset + limit < page.total)
 		b << " <a href=\"" << WebAppEscape(base + AsString(offset + limit)) << "\">Next</a>";
 	b << "</p>";
 	WebAppRenderPage(r, ReviewBrand, "Review queue", b);
+}
+
+extern const char *ReviewScript();
+
+static void ScriptRoute(WebRequest& r)
+{
+	r.Plain(ReviewScript(), "application/javascript; charset=UTF-8");
+}
+
+static const char *GridStyle = R"(<style>
+.rv-root{background:#141414;color:#ddd;font-family:monospace;padding:8px;border-radius:6px}
+.rv-root .topbar{position:sticky;top:0;background:#141414;padding:6px 4px;z-index:5;border-bottom:1px solid #333}
+.rv-root button{font-family:monospace;font-size:14px;padding:8px 10px;margin:2px;border-radius:6px;border:2px solid #555;background:#222;color:#ddd;cursor:pointer}
+.rv-root button.active{outline:3px solid #fff;font-weight:bold}
+.rv-root input[type=text],.rv-root input[type=number],.rv-root select{font-family:monospace;font-size:14px;padding:6px;border-radius:6px;border:2px solid #555;background:#111;color:#ddd}
+.rv-root .grid{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.rv-root .tile{background:#1c1c1c;border:2px solid #333;border-radius:8px;padding:8px;width:330px;box-sizing:content-box}
+.rv-root .tile.labeled{border-color:#3a5}
+.rv-root .tile.rejected{border-color:#a33}
+.rv-root .tile.uncertain{border-color:#ca3}
+.rv-root .tile.current{box-shadow:0 0 0 3px #4a8af4}
+.rv-root .tile .imgbox{text-align:center;background:#0a0a0a;border:1px solid #444;min-height:40px}
+.rv-root .tile img{image-rendering:pixelated;background:#0a0a0a;max-width:100%}
+.rv-root .meta{margin:4px 0;word-break:break-all}
+.rv-root .small{color:#888;font-size:12px}
+.rv-root .btnrow{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.rv-root button.fold{border-color:#a33}.rv-root button.all_in{border-color:#f83}
+.rv-root button.small_blind,.rv-root button.big_blind{border-color:#fc3}
+.rv-root button.sitout{border-color:#a8a}.rv-root button.gain{border-color:#3a3}
+.rv-root button.chance{border-color:#8cf}.rv-root button.other{border-color:#888}
+.rv-root button.skip{border-color:#555;color:#999}.rv-root button.uncertain{border-color:#ca3;color:#ca3}
+.rv-root .err{color:#f66;font-size:12px}
+#rv-progress{font-size:15px}
+</style>)";
+
+static void PageGrid(WebRequest& r)
+{
+	if(!PageGate(r, "Review queue"))
+		return;
+	String h;
+	h << GridStyle
+	  << "<div class=\"rv-root\"><div class=\"topbar\"><b>OCR review</b> <span id=\"rv-progress\"></span> "
+	  << "<label class=\"small\">region filter <select id=\"rv-region\"><option value=\"\">all</option></select></label> "
+	  << "<label class=\"small\">only unlabeled <input type=\"checkbox\" id=\"rv-onlynew\"></label> "
+	  << "<label class=\"small\">only missing exact <input type=\"checkbox\" id=\"rv-onlynoexact\"></label> "
+	  << "<label class=\"small\">auto-advance <input type=\"checkbox\" id=\"rv-advance\"></label> "
+	  << "<label class=\"small\">jump <input type=\"number\" id=\"rv-jump\" min=\"1\" style=\"width:80px\"></label> "
+	  << "<a class=\"small\" href=\"" << WebAppEscape(r.Site().Url("table")) << "\">table view</a>"
+	  << "<div class=\"small\">keys: f fold, a all_in, s small_blind, b big_blind, o sitout, g gain, c chance, x skip, u uncertain; "
+	  << "j/k or arrows move, Enter edits the exact text, Esc leaves the field</div>"
+	  << "<div id=\"rv-msg\" class=\"err\"></div></div>"
+	  << "<div class=\"grid\" id=\"rv-grid\"></div></div>"
+	  << "<script>window.RV={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url(""))
+	  << "\",admin:" << (HasRole(r, AdminRoles()) ? "true" : "false") << "};</script>"
+	  << "<script src=\"" << WebAppEscape(r.Site().Url("js/review")) << "\"></script>";
+	WebAppRenderPage(r, ReviewBrand, "Review queue", h);
 }
 
 static void PageItem(WebRequest& r)
@@ -282,7 +360,10 @@ public:
 	Vector<String> Roles() const override { return ReviewerRoles(); }
 
 	void Install(EngineSite& site, WebAppContext& ctx) override {
-		site.Router().Add("GET", "", PageList);
+		site.Router().Add("GET", "", PageGrid);
+		site.Router().Add("GET", "table", PageList);
+		site.Router().Add("GET", "js/review", ScriptRoute);
+		site.Router().Add("POST", "api/labels/seed-actions", LabelsSeed);
 		site.Router().Add("GET", "item/*", PageItem);
 		site.Router().Add("POST", "decide", PageDecide);
 		site.Router().Add("GET", "api/items", ItemsList);
