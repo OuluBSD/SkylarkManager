@@ -1,0 +1,10 @@
+description "GuiParserApp self-test: black-background table window detector (1-4 tables, size/aspect filters, window classes), IoU tracker, HTTP routes, live detection from a synthetic stream\377";
+
+uses
+	Core,
+	GuiParserApp,
+	VideoFeedApp,
+	WebAppHost;
+
+file
+	GuiParserAppTests.cpp;

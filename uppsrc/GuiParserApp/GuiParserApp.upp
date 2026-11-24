@@ -1,0 +1,13 @@
+description "GuiParser: black-background poker table window detector for live video (threshold, connected regions, size/aspect filters, window class match), IoU tracker with smoothing, WebApp guiparser\377";
+
+uses
+	Core,
+	WebAppHost,
+	VideoFeedApp;
+
+file
+	GuiParserApp.h,
+	GuiParserDetect.cpp,
+	GuiParserService.cpp,
+	GuiParserScript.cpp,
+	GuiParserAppWeb.icpp;

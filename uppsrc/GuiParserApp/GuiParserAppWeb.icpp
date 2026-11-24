@@ -1,0 +1,322 @@
+#include "GuiParserApp.h"
+#include <VideoFeedApp/VideoFeedApp.h>
+#include <WebAppHost/WebAppHost.h>
+
+NAMESPACE_UPP
+
+// WebApp "guiparser" (port 18450): follows poker table windows in the live video of the VideoFeed service.
+// Roles: viewer (watch, tune the detector) and admin (also start / stop the feed). Mutations carry the CSRF token.
+
+static const char *GuiParserBrand = "GuiParser";
+
+static bool HasRole(WebRequest& r, const char *role)
+{
+	return r.HasUser() && FindIndex(r.User().roles, String(role)) >= 0;
+}
+static bool IsViewer(WebRequest& r) { return HasRole(r, "viewer") || HasRole(r, "admin"); }
+static bool IsAdmin(WebRequest& r) { return HasRole(r, "admin"); }
+
+static ValueMap Err(const String& error)
+{
+	ValueMap e;
+	e.Add("ok", false);
+	e.Add("error", error);
+	return e;
+}
+
+static bool RequireViewer(WebRequest& r)
+{
+	if(IsViewer(r)) return true;
+	r.Json(Err("viewer or admin role required"), r.HasUser() ? 403 : 401);
+	return false;
+}
+
+static bool RequireAdmin(WebRequest& r)
+{
+	if(IsAdmin(r)) return true;
+	r.Json(Err("admin role required"), r.HasUser() ? 403 : 401);
+	return false;
+}
+
+static bool ReadJson(WebRequest& r, ValueMap& out)
+{
+	try {
+		Value v = ParseJSON(r.Body());
+		if(!v.Is<ValueMap>()) return false;
+		out = v;
+		return true;
+	}
+	catch(Exc&) {
+		return false;
+	}
+}
+
+static ValueMap ParamsValue(const DetectParams& p)
+{
+	ValueMap m;
+	m.Add("threshold", p.threshold);
+	m.Add("min_w", p.min_w);
+	m.Add("min_h", p.min_h);
+	m.Add("min_area", p.min_area);
+	m.Add("aspect_tol", p.aspect_tol);
+	m.Add("alpha", p.alpha);
+	m.Add("max_missed", p.max_missed);
+	return m;
+}
+
+static ValueMap BoxValue(const WindowBox& b)
+{
+	ValueMap m;
+	m.Add("x", b.x);
+	m.Add("y", b.y);
+	m.Add("w", b.w);
+	m.Add("h", b.h);
+	m.Add("window_class", b.window_class);
+	m.Add("ratio", b.ratio);
+	m.Add("fill", b.fill);
+	return m;
+}
+
+static ValueArray WindowsValue(const Vector<TrackedWindow>& ws)
+{
+	ValueArray a;
+	for(const TrackedWindow& t : ws) {
+		ValueMap m;
+		m.Add("id", t.id);
+		m.Add("name", "Table " + AsString(t.id));
+		m.Add("x", (int)floor(t.x + 0.5));
+		m.Add("y", (int)floor(t.y + 0.5));
+		m.Add("w", (int)floor(t.w + 0.5));
+		m.Add("h", (int)floor(t.h + 0.5));
+		m.Add("window_class", t.window_class);
+		m.Add("ratio", t.ratio);
+		m.Add("hits", t.hits);
+		m.Add("age", t.age);
+		m.Add("raw", BoxValue(t.raw));
+		a.Add(m);
+	}
+	return a;
+}
+
+static ValueMap MetricsValue(const GuiParserMetrics& m)
+{
+	ValueMap v;
+	v.Add("running", m.running);
+	v.Add("source", m.source);
+	v.Add("error", m.error);
+	v.Add("frame_w", m.frame_w);
+	v.Add("frame_h", m.frame_h);
+	v.Add("analysis_w", m.analysis_w);
+	v.Add("analysis_h", m.analysis_h);
+	v.Add("frames", (int)m.frames);
+	v.Add("fps", m.fps);
+	v.Add("detect_ms", m.detect_ms);
+	v.Add("age_ms", m.age_ms);
+	v.Add("tables", m.tables);
+	return v;
+}
+
+static ValueMap StateValue(WebRequest& r)
+{
+	GuiParserService& g = GuiParserService::The();
+	Vector<TrackedWindow> ws;
+	GuiParserMetrics m;
+	g.Snapshot(ws, m);
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("is_admin", IsAdmin(r));
+	out.Add("params", ParamsValue(g.Params()));
+	out.Add("windows", WindowsValue(ws));
+	out.Add("metrics", MetricsValue(m));
+	// Playback of the same feed in the browser: the live port of the VideoFeed service with its signed token.
+	VideoFeedService& vf = VideoFeedService::The();
+	bool feed = vf.IsRunning();
+	out.Add("feed_running", feed);
+	out.Add("feed_channel", vf.Channel());
+	if(IsAdmin(r)) {
+		ValueArray files;
+		for(const String& f : vf.ListMedia())
+			files.Add(f);
+		out.Add("files", files);
+		out.Add("server_available", vf.ServerAvailable());
+	}
+	if(feed) {
+		out.Add("http_port", vf.HttpPort());
+		out.Add("app", VideoFeedService::AppName());
+		out.Add("stream", VideoFeedService::StreamName());
+		out.Add("token", vf.Token());
+		out.Add("ready", vf.WaitReady(0));
+	}
+	return out;
+}
+
+static void ApiState(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	r.SetHeader("Cache-Control", "no-store");
+	r.Json(StateValue(r));
+}
+
+static void ApiWindows(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	r.SetHeader("Cache-Control", "no-store");
+	Vector<TrackedWindow> ws;
+	GuiParserMetrics m;
+	GuiParserService::The().Snapshot(ws, m);
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("windows", WindowsValue(ws));
+	out.Add("metrics", MetricsValue(m));
+	r.Json(out);
+}
+
+static void ApiParams(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	ValueMap b;
+	if(!ReadJson(r, b)) { r.Json(Err("body must be a JSON object"), 400); return; }
+	GuiParserService& g = GuiParserService::The();
+	DetectParams p = g.Params();
+	for(int i = 0; i < b.GetCount(); i++) {
+		String name = b.GetKey(i);
+		Value v = b.GetValue(i);
+		if(!v.Is<double>() && !v.Is<int>() && !v.Is<int64>()) { r.Json(Err(name + " must be a number"), 400); return; }
+		String error;
+		if(!p.Set(name, (double)v, error)) { r.Json(Err(error), 400); return; }
+	}
+	g.SetParams(p);
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("params", ParamsValue(g.Params()));
+	r.Json(out);
+}
+
+// Stateless detection of one posted frame: raw gray8 or rgb8 bytes, size in w and h, the current tuning
+// unless a parameter is given in the query. No tracker: every call is one frame.
+static void ApiDetect(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	int w = r.Param("w").IsEmpty() ? 0 : r.IntParam("w");
+	int h = r.Param("h").IsEmpty() ? 0 : r.IntParam("h");
+	String format = r.Param("format").IsEmpty() ? String("gray") : r.Param("format");
+	if(w < 8 || h < 8 || w > 8192 || h > 8192) { r.Json(Err("w and h must be between 8 and 8192"), 400); return; }
+	if(format != "gray" && format != "rgb") { r.Json(Err("format must be gray or rgb"), 400); return; }
+	String body = r.Body();
+	String gray = format == "rgb" ? RgbToGray(body, w, h) : body;
+	if((int64)gray.GetCount() != (int64)w * h) { r.Json(Err("body size does not match w x h in that format"), 400); return; }
+	DetectParams p = GuiParserService::The().Params();
+	static const char *names[] = { "threshold", "min_w", "min_h", "min_area", "aspect_tol" };
+	for(const char *n : names)
+		if(!r.Param(n).IsEmpty()) {
+			String error;
+			if(!p.Set(n, ScanDouble(r.Param(n)), error)) { r.Json(Err(error), 400); return; }
+		}
+	Vector<WindowBox> found;
+	DetectWindows((const byte *)~gray, w, h, 1.0, p, found);
+	ValueArray rows;
+	for(int i = 0; i < found.GetCount(); i++) {
+		ValueMap m = BoxValue(found[i]);
+		m.Add("name", "Table " + AsString(i + 1));
+		rows.Add(m);
+	}
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("windows", rows);
+	out.Add("params", ParamsValue(p));
+	r.Json(out);
+}
+
+static void ApiFeedStart(WebRequest& r)
+{
+	if(!RequireAdmin(r)) return;
+	ValueMap b;
+	if(!ReadJson(r, b)) { r.Json(Err("body must be a JSON object"), 400); return; }
+	String error;
+	if(!VideoFeedService::The().Start(String(b["channel"]), String(b["arg"]), error)) { r.Json(Err(error), 400); return; }
+	r.Json(StateValue(r), 202);
+}
+
+static void ApiFeedStop(WebRequest& r)
+{
+	if(!RequireAdmin(r)) return;
+	VideoFeedService::The().Stop();
+	r.Json(StateValue(r));
+}
+
+extern const char *GuiParserScript();
+
+static void ScriptRoute(WebRequest& r)
+{
+	r.Plain(GuiParserScript(), "application/javascript; charset=UTF-8");
+}
+
+static const char *PageStyle = R"(<style>
+.gp-grid{display:grid;grid-template-columns:minmax(320px,2fr) minmax(280px,1fr);gap:16px}
+@media(max-width:900px){.gp-grid{grid-template-columns:1fr}}
+.gp-stage{position:relative;background:#000;border-radius:6px;min-height:240px;overflow:hidden;line-height:0}
+.gp-stage img{width:100%;height:auto;display:block}
+.gp-stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.gp-card{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:10px;margin-bottom:12px}
+.gp-card label{display:block;margin:6px 0}
+.gp-card input[type=range]{width:100%}
+#gp-list{list-style:none;margin:0;padding:0;font-family:monospace;font-size:90%}
+#gp-list li{padding:3px 0;border-bottom:1px solid rgba(128,128,128,.2)}
+table.gp-m td{padding:2px 10px 2px 0}table.gp-m td:first-child{opacity:.7}
+.gp-badge{font-size:.8em;padding:1px 6px;border-radius:8px;background:#333;color:#eee}
+.gp-err{color:#c33}
+</style>)";
+
+static String PageBody(WebRequest& r)
+{
+	String h;
+	h << PageStyle
+	  << "<div class=\"gp-grid\"><div>"
+	  << "<div class=\"gp-stage\" id=\"gp-stage\"><img id=\"gp-video\" alt=\"live video\" style=\"display:none\"><canvas id=\"gp-overlay\"></canvas>"
+	  << "<div id=\"gp-wait\" style=\"line-height:1.4;color:#ccc;padding:16px\">Waiting for a video feed ...</div></div>"
+	  << "<div id=\"gp-feed\"></div><div id=\"gp-msg\" class=\"gp-err\"></div></div><div>"
+	  << "<div class=\"gp-card\"><b>Windows</b> <span id=\"gp-count\" class=\"gp-badge\">0</span><ul id=\"gp-list\"></ul></div>"
+	  << "<div class=\"gp-card\"><b>Detector</b>"
+	  << "<label>Black threshold <span id=\"gp-v-threshold\"></span><input type=\"range\" id=\"gp-threshold\" min=\"1\" max=\"120\" step=\"1\"></label>"
+	  << "<label>Min area (kpx&sup2;) <span id=\"gp-v-min_area\"></span><input type=\"range\" id=\"gp-min_area\" min=\"10\" max=\"1000\" step=\"10\"></label>"
+	  << "<label>Aspect tolerance <span id=\"gp-v-aspect_tol\"></span><input type=\"range\" id=\"gp-aspect_tol\" min=\"0.02\" max=\"0.5\" step=\"0.01\"></label></div>"
+	  << "<div class=\"gp-card\"><b>Metrics</b><table class=\"gp-m\" id=\"gp-metrics\"></table></div></div></div>"
+	  << "<script>window.GP={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url("")) << "\"};</script>"
+	  << "<script src=\"" << WebAppEscape(r.Site().Url("js/guiparser")) << "\"></script>";
+	return h;
+}
+
+static void PageIndex(WebRequest& r)
+{
+	if(!IsViewer(r)) {
+		WebAppRenderPage(r, GuiParserBrand, "Table windows", "<p>A viewer or admin role is required.</p>" + WebAppSignInHint(r));
+		return;
+	}
+	WebAppRenderPage(r, GuiParserBrand, "Table windows", PageBody(r));
+}
+
+class GuiParserWebApp : public WebApp {
+public:
+	String         Id() const override { return "guiparser"; }
+	String         Title() const override { return "GuiParser"; }
+	int            DefaultPort() const override { return 18450; }
+	Vector<String> Roles() const override { Vector<String> v; v.Add("viewer"); v.Add("admin"); return v; }
+
+	void Install(EngineSite& site, WebAppContext& ctx) override {
+		GuiParserService::The().Start();
+		site.Router().Add("GET", "", PageIndex);
+		site.Router().Add("GET", "js/guiparser", ScriptRoute);
+		site.Router().Add("GET", "api/state", ApiState);
+		site.Router().Add("GET", "api/windows", ApiWindows);
+		site.Router().Add("POST", "api/params", ApiParams);
+		site.Router().Add("POST", "api/detect", ApiDetect);
+		site.Router().Add("POST", "api/feed/start", ApiFeedStart);
+		site.Router().Add("POST", "api/feed/stop", ApiFeedStop);
+	}
+};
+
+INITBLOCK {
+	RegisterWebapp<GuiParserWebApp>("guiparser");
+}
+
+END_UPP_NAMESPACE
