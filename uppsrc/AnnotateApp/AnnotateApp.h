@@ -77,13 +77,23 @@ struct Region : Moveable<Region> {
 	String  frame;        // Frame id
 	String  layer;        // FrameLayer id of that frame
 	AnnRect rect;
+	Vector<AnnPoint> polygon;   // optional outline (3..256 points); rect is then its bounding box
 	String  label;        // label text written to the manifest
 	String  slot_group;   // optional group id; regions of one group are extrapolated together
 	String  text_hint;    // optional hint for the labeller
 	String  revision;
 
+	Region() {}
+	Region(const Region& o) { *this = o; }
+	Region& operator=(const Region& o) {
+		id = o.id; frame = o.frame; layer = o.layer; rect = o.rect;
+		polygon.Clear(); polygon.Append(o.polygon);
+		label = o.label; slot_group = o.slot_group; text_hint = o.text_hint; revision = o.revision;
+		return *this;
+	}
+
 	void Jsonize(JsonIO& io) {
-		io("id", id)("frame", frame)("layer", layer)("rect", rect)("label", label)
+		io("id", id)("frame", frame)("layer", layer)("rect", rect)("polygon", polygon)("label", label)
 		  ("slot_group", slot_group)("text_hint", text_hint);
 	}
 };
@@ -138,6 +148,7 @@ public:
 	StoreResult PutRegion(const Region& region, const String& expected_revision);
 	StoreResult GetRegion(const String& id, Region& out);
 	StoreResult ListRegions(const String& frame_id, Vector<Region>& out);
+	StoreResult DeleteRegion(const String& id, const String& expected_revision);
 
 private:
 	JsonFileStore windows;

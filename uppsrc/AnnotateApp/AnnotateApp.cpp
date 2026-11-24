@@ -417,10 +417,32 @@ StoreResult AnnotateStore::PutRegion(const Region& rg, const String& expected_re
 		return "region " + rg.id + " lies outside the window class";
 	if(rg.label.IsEmpty() || rg.label.GetCount() > 200)
 		return "region label is required (at most 200 bytes)";
+	if(rg.polygon.GetCount()) {
+		if(rg.polygon.GetCount() < 3 || rg.polygon.GetCount() > 256)
+			return "region polygon needs 3 to 256 points";
+		int minx = rg.polygon[0].x, miny = rg.polygon[0].y, maxx = minx, maxy = miny;
+		for(AnnPoint p : rg.polygon) {
+			if(!InsideWindow(wc, p))
+				return "region " + rg.id + " has a polygon point outside the window class";
+			minx = min(minx, p.x); maxx = max(maxx, p.x);
+			miny = min(miny, p.y); maxy = max(maxy, p.y);
+		}
+		if(r.x != minx || r.y != miny || r.w != maxx - minx || r.h != maxy - miny)
+			return "region " + rg.id + " rect must be the bounding box of its polygon";
+	}
 	if(expected_revision.IsEmpty())
 		return "revision required: use the current revision, or RecordAbsent for a new region";
 	String revision;
 	return regions.Put(rg.id, StoreAsJson(rg), expected_revision, revision);
+}
+
+StoreResult AnnotateStore::DeleteRegion(const String& id, const String& expected_revision)
+{
+	if(!JsonFileStore::ValidId(id))
+		return "invalid region id: " + id;
+	if(expected_revision.IsEmpty() || expected_revision == RecordAbsent())
+		return "revision required: use the current revision of the region";
+	return regions.Delete(id, expected_revision);
 }
 
 StoreResult AnnotateStore::GetRegion(const String& id, Region& out)

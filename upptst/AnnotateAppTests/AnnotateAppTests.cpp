@@ -44,8 +44,10 @@ static bool SameRect(const AnnRect& r, int x, int y, int w, int h)
 // ---------------------------------------------------------------------------
 
 static const int ANN_STOCK_PORT = 18321;
-static const int ANN_APP_PORT = 18430;
+static const int ANN_APP_PORT = 18436;   // test port: the real app (18430) may be running
 static One<WebServerHost> *s_ann_host = nullptr;
+static String ann_host = "192.168.1.50";
+static bool   ann_serve = false;   // --serve: seed a demo frame and host the site for a browser, no checks
 static void AnnHostMain() { (*s_ann_host)->Run(); }
 
 struct AnnReply {
@@ -67,7 +69,7 @@ static AnnReply AnnCall(const String& method, const String& path, const String& 
 			continue;
 		}
 		StringBuffer req;
-		req << method << ' ' << path << " HTTP/1.1\r\nHost: 192.168.1.50:" << ANN_APP_PORT << "\r\nConnection: close\r\n";
+		req << method << ' ' << path << " HTTP/1.1\r\nHost: " << ann_host << ":" << ANN_APP_PORT << "\r\nConnection: close\r\n";
 		req << "Content-Type: " << ctype << "\r\n";
 		if(accept.GetCount())
 			req << "Accept: " << accept << "\r\n";
@@ -129,7 +131,7 @@ static void TestHttpOperations()
 	WebServer s;
 	s.Enable("AnnotateApp", error);
 	Vector<String> flags;
-	flags << "--port" << AsString(ANN_STOCK_PORT) << "--site-dir" << scratch << "--public-host" << "192.168.1.50";
+	flags << "--port" << AsString(ANN_STOCK_PORT) << "--AnnotateApp-port" << AsString(ANN_APP_PORT) << "--site-dir" << scratch << "--public-host" << ann_host;
 	if(!s.ParseArgs(flags, error)) {
 		Check(false, "http: flags parse (" + error + ")");
 		return;
@@ -150,6 +152,53 @@ static void TestHttpOperations()
 
 	static Thread host_thread; // lives to process exit: the listener keeps serving until _Exit
 	host_thread.Run(AnnHostMain);
+	if(ann_serve) {
+		// A 960x640 table picture (RGB): green felt, an oval, card and seat boxes, so regions are visible on it.
+		const int W = 960, H = 640;
+		String img;
+		img.Reserve(W * H * 3);
+		for(int y = 0; y < H; y++)
+			for(int x = 0; x < W; x++) {
+				double dx = (x - W / 2) / 380.0, dy = (y - H / 2) / 230.0;
+				bool oval = dx * dx + dy * dy < 1.0;
+				bool card = (y > 270 && y < 340 && ((x > 300 && x < 360) || (x > 380 && x < 440) || (x > 460 && x < 520) || (x > 540 && x < 600) || (x > 620 && x < 680)));
+				img.Cat((char)(card ? 240 : oval ? 30 : 60));
+				img.Cat((char)(card ? 240 : oval ? 110 : 40));
+				img.Cat((char)(card ? 230 : oval ? 50 : 30));
+			}
+		WindowClass big = Window("poker960", W, H, AnnPoint(0, 0), AnnPoint(W, 0), AnnPoint(0, H));
+		big.name = "PokerStars 960x640";
+		Check((bool)st.PutWindowClass(big, RecordAbsent()), "serve: window class poker960");
+		BlobStore blobs(site->id, site->data_root, "annotate-blobs", BlobStore::DefaultMaxBytes);
+		BlobRecord stored;
+		Check((bool)blobs.Put("tbl1", img, "application/x-raw-rgb8", W, H, String(), RecordAbsent(), stored), "serve: image blob");
+		Frame df;
+		df.id = "demo";
+		df.window_class = "poker960";
+		df.image_blob = "tbl1";
+		df.content_type = "application/x-raw-rgb8";
+		const char *names[] = { "board", "Board", "players", "Players", "pots", "Pots", "buttons", "Buttons" };
+		for(int i = 0; i < 8; i += 2) {
+			FrameLayer l;
+			l.id = names[i]; l.name = names[i + 1];
+			df.layers.Add(l);
+		}
+		Check((bool)st.PutFrame(df, RecordAbsent()), "serve: frame demo");
+		struct Seed { const char *id, *layer, *label, *group; int x, y, w, h; };
+		static const Seed seeds[] = {
+			{ "flop1", "board", "flop1", "", 300, 270, 60, 70 }, { "flop2", "board", "flop2", "", 380, 270, 60, 70 },
+			{ "flop3", "board", "flop3", "", 460, 270, 60, 70 }, { "s1name", "players", "seat1_name", "seat1", 420, 520, 120, 24 },
+			{ "s2name", "players", "seat2_name", "seat2", 60, 330, 120, 24 }, { "pot", "pots", "main_pot", "", 430, 220, 100, 24 } };
+		for(const Seed& sd : seeds) {
+			Region rg;
+			rg.id = sd.id; rg.frame = "demo"; rg.layer = sd.layer; rg.label = sd.label; rg.slot_group = sd.group;
+			rg.rect = AnnRect(sd.x, sd.y, sd.w, sd.h);
+			Check((bool)st.PutRegion(rg, RecordAbsent()), String("serve: region ") + sd.id);
+		}
+		Cout() << "serving AnnotateApp on port " << ANN_APP_PORT << " (account ann, password synthetic-password, frame demo)\n";
+		for(;;)
+			Sleep(1000);
+	}
 	const String form = "application/x-www-form-urlencoded";
 	const String json = "application/json";
 
@@ -187,11 +236,118 @@ static void TestHttpOperations()
 	Check(AnnJson(extrap, 200, extrap_ok) && ValueArray(extrap_ok["slots"]).GetCount() == 4,
 	      "http: a normal extrapolate returns 200 with four slots");
 
+	// ---- Task 07: canvas page, detail route, polygon regions, save and delete over HTTP ----
+	String raw;
+	for(int i = 0; i < 100 * 100; i++)
+		raw.Cat((char)(i % 251));
+	AnnReply up = AnnCall("POST", "/blobs/img1?width=100&height=100", cookie, csrf, "", raw, "application/x-raw-gray8");
+	Check(up.status == 201, "canvas: the frame image uploads as a raw gray blob (status " + AsString(up.status) + ")");
+	Frame fr;
+	fr.id = "f1";
+	fr.window_class = "cls";
+	fr.image_blob = "img1";
+	fr.content_type = "application/x-raw-gray8";
+	FrameLayer lb, lp;
+	lb.id = "board"; lb.name = "Board";
+	lp.id = "players"; lp.name = "Players";
+	fr.layers.Add(lb);
+	fr.layers.Add(lp);
+	Check((bool)st.PutFrame(fr, RecordAbsent()), "canvas: frame f1 with layers board and players is stored");
+
+	AnnReply page = AnnCall("GET", "/frame/f1", cookie, csrf, "text/html", "", json);
+	Check(page.status == 200 && page.body.Find("id=\"an-canvas\"") >= 0 && page.body.Find("data-tool=\"bbox\"") >= 0
+	      && page.body.Find("data-tool=\"polygon\"") >= 0 && page.body.Find("data-tool=\"select\"") >= 0
+	      && page.body.Find("data-tool=\"delete\"") >= 0 && page.body.Find("Save Regions") >= 0 && page.body.Find("Export crops") >= 0
+	      && page.body.Find("js/annotate") >= 0 && page.body.Find("window.AN=") >= 0,
+	      "canvas: the frame page has the canvas, the four tools, Save Regions and Export crops");
+	AnnReply js = AnnCall("GET", "/js/annotate", cookie, csrf, "", "", json);
+	Check(js.status == 200 && js.body.Find("api/regions") >= 0 && js.body.Find("SeatBase") < 0 && js.body.Find("SEAT") >= 0,
+	      "canvas: the script route serves the editor script");
+	AnnReply nojs = AnnCall("GET", "/frame/f1", "", "", "text/html", "", json);
+	Check(nojs.body.Find("id=\"an-canvas\"") < 0, "canvas: without a session the page has no canvas");
+
+	ValueMap det;
+	AnnReply d1 = AnnCall("GET", "/api/frames/detail/f1", cookie, csrf, "", "", json);
+	Check(AnnJson(d1, 200, det) && (int)ValueMap(det["image"])["width"] == 100 && String(ValueMap(det["image"])["blob"]) == "img1"
+	      && ValueArray(ValueMap(det["frame"])["layers"]).GetCount() == 2 && (int)ValueMap(det["window_class"])["height"] == 100,
+	      "canvas: detail returns the image size, layers and window class");
+	AnnReply d404 = AnnCall("GET", "/api/frames/detail/nope", cookie, csrf, "", "", json);
+	Check(d404.status == 404, "canvas: detail of an unknown frame is 404");
+	AnnReply raw_get = AnnCall("GET", "/blobs/img1", cookie, csrf, "", "", json);
+	Check(raw_get.status == 200 && raw_get.body.GetCount() == 10000 && raw_get.body == raw,
+	      "canvas: the raw pixels are served back byte for byte");
+
+	// A bbox region saved as the canvas does it: no revision for a new record.
+	ValueMap put1;
+	AnnReply r1 = AnnCall("POST", "/api/regions", cookie, csrf, "",
+	      "{\"id\":\"rg1\",\"frame\":\"f1\",\"layer\":\"board\",\"rect\":{\"x\":10,\"y\":20,\"w\":30,\"h\":15},\"polygon\":[],\"label\":\"flop1\",\"slot_group\":\"\",\"text_hint\":\"\"}", json);
+	Check(AnnJson(r1, 201, put1) && String(put1["revision"]).GetCount(), "canvas: a new bbox region is saved and answers with its revision");
+	// A polygon region: the rect is its bounding box.
+	AnnReply r2 = AnnCall("POST", "/api/regions", cookie, csrf, "",
+	      "{\"id\":\"rg2\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":50,\"y\":50,\"w\":20,\"h\":30},\"polygon\":[{\"x\":50,\"y\":50},{\"x\":70,\"y\":60},{\"x\":55,\"y\":80}],\"label\":\"seat1_name\",\"slot_group\":\"seat1\",\"text_hint\":\"\"}", json);
+	Check(r2.status == 201, "canvas: a polygon region is saved (status " + AsString(r2.status) + ")");
+	AnnReply r2bad = AnnCall("POST", "/api/regions", cookie, csrf, "",
+	      "{\"id\":\"rg3\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":0,\"y\":0,\"w\":5,\"h\":5},\"polygon\":[{\"x\":50,\"y\":50},{\"x\":70,\"y\":60},{\"x\":55,\"y\":80}],\"label\":\"x\"}", json);
+	Check(r2bad.status == 400 && r2bad.body.Find("bounding box") >= 0, "canvas: a polygon whose rect is not its bounding box is refused");
+	AnnReply r2out = AnnCall("POST", "/api/regions", cookie, csrf, "",
+	      "{\"id\":\"rg4\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":90,\"y\":90,\"w\":20,\"h\":20},\"label\":\"out\"}", json);
+	Check(r2out.status == 400, "canvas: a region outside the window class is refused");
+	AnnReply r2two = AnnCall("POST", "/api/regions", cookie, csrf, "",
+	      "{\"id\":\"rg5\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":0,\"y\":0,\"w\":9,\"h\":9},\"polygon\":[{\"x\":0,\"y\":0},{\"x\":9,\"y\":9}],\"label\":\"two\"}", json);
+	Check(r2two.status == 400 && r2two.body.Find("3 to 256") >= 0, "canvas: a polygon of two points is refused");
+
+	// Moving the bbox: update with the current revision; a stale revision conflicts.
+	String rev1 = String(put1["revision"]);
+	ValueMap put1b;
+	AnnReply r1b = AnnCall("POST", "/api/regions?revision=" + rev1, cookie, csrf, "",
+	      "{\"id\":\"rg1\",\"frame\":\"f1\",\"layer\":\"board\",\"rect\":{\"x\":12,\"y\":22,\"w\":30,\"h\":15},\"label\":\"flop1\"}", json);
+	Check(AnnJson(r1b, 201, put1b) && String(put1b["revision"]) != rev1, "canvas: a dragged region saves with its revision and gets a new one");
+	AnnReply r1stale = AnnCall("POST", "/api/regions?revision=" + rev1, cookie, csrf, "",
+	      "{\"id\":\"rg1\",\"frame\":\"f1\",\"layer\":\"board\",\"rect\":{\"x\":1,\"y\":1,\"w\":30,\"h\":15},\"label\":\"flop1\"}", json);
+	Check(r1stale.status == 409, "canvas: a stale revision is a 409 conflict");
+
+	ValueMap lst;
+	AnnReply l1 = AnnCall("GET", "/api/frames/regions/f1", cookie, csrf, "", "", json);
+	ValueArray rows = AnnJson(l1, 200, lst) ? ValueArray(lst["regions"]) : ValueArray();
+	bool poly_ok = false, moved_ok = false;
+	for(int i = 0; i < rows.GetCount(); i++) {
+		ValueMap m = rows[i];
+		if(String(m["id"]) == "rg2")
+			poly_ok = ValueArray(m["polygon"]).GetCount() == 3 && (int)ValueMap(ValueArray(m["polygon"])[1])["x"] == 70;
+		if(String(m["id"]) == "rg1")
+			moved_ok = (int)ValueMap(m["rect"])["x"] == 12;
+	}
+	Check(rows.GetCount() == 2 && poly_ok && moved_ok, "canvas: the list returns both regions, the polygon points and the moved rect");
+
+	// Delete takes the current revision.
+	AnnReply del_no = AnnCall("POST", "/api/regions/delete", cookie, csrf, "", "{\"id\":\"rg1\"}", json);
+	Check(del_no.status == 400, "canvas: deleting without a revision is refused");
+	AnnReply del_stale = AnnCall("POST", "/api/regions/delete?revision=" + rev1, cookie, csrf, "", "{\"id\":\"rg1\"}", json);
+	Check(del_stale.status == 409, "canvas: deleting with a stale revision is a 409");
+	AnnReply del_ok = AnnCall("POST", "/api/regions/delete?revision=" + String(put1b["revision"]), cookie, csrf, "", "{\"id\":\"rg1\"}", json);
+	Check(del_ok.status == 200, "canvas: deleting with the current revision succeeds (status " + AsString(del_ok.status) + ")");
+	ValueMap lst2;
+	AnnReply l2 = AnnCall("GET", "/api/frames/regions/f1", cookie, csrf, "", "", json);
+	Check(AnnJson(l2, 200, lst2) && ValueArray(lst2["regions"]).GetCount() == 1, "canvas: one region is left after the delete");
+	AnnReply nocsrf = AnnCall("POST", "/api/regions/delete?revision=x", cookie, "", "", "{\"id\":\"rg2\"}", json);
+	Check(nocsrf.status == 403 || nocsrf.status == 400 || nocsrf.status == 401, "canvas: delete without the CSRF token is refused (status " + AsString(nocsrf.status) + ")");
+
+	// Export crops from the canvas page: the polygon region's bounding box is cropped.
+	AnnReply ex = AnnCall("POST", "/api/frames/export/f1", cookie, csrf, "", "{}", json);
+	ValueMap exm;
+	Check(AnnJson(ex, 200, exm) && ValueArray(exm["crops"]).GetCount() == 1 && (int)ValueMap(ValueMap(ValueArray(exm["crops"])[0])["rect"])["w"] == 20,
+	      "canvas: Export crops returns a manifest with the polygon region's bounding box");
+
 	DeleteFolderDeep(scratch);
 }
 
 CONSOLE_APP_MAIN
 {
+	for(const String& a : CommandLine())
+		if(a == "--serve")
+			ann_serve = true;
+	if(GetEnv("ANN_PUBLIC_HOST").GetCount())
+		ann_host = GetEnv("ANN_PUBLIC_HOST");
 	// Window classes: a 200x100 source with anchors at its corners, and targets for the rescale tests.
 	WindowClass src = Window("src", 100, 100, AnnPoint(0, 0), AnnPoint(100, 0), AnnPoint(0, 100));
 	WindowClass dbl = Window("dbl", 200, 100, AnnPoint(0, 0), AnnPoint(200, 0), AnnPoint(0, 50));

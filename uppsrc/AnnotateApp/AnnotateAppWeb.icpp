@@ -78,6 +78,23 @@ static ValueMap PointValue(AnnPoint p)
 	return m;
 }
 
+static ValueMap RegionValue(const Region& rg)
+{
+	ValueMap m;
+	m.Add("id", rg.id);
+	m.Add("layer", rg.layer);
+	m.Add("rect", RectValue(rg.rect));
+	ValueArray poly;
+	for(AnnPoint p : rg.polygon)
+		poly.Add(PointValue(p));
+	m.Add("polygon", poly);
+	m.Add("label", rg.label);
+	m.Add("slot_group", rg.slot_group);
+	m.Add("text_hint", rg.text_hint);
+	m.Add("revision", rg.revision);
+	return m;
+}
+
 static void WindowsList(WebRequest& r)
 {
 	if(!RequireRole(r)) return;
@@ -160,19 +177,76 @@ static void FrameRegions(WebRequest& r)
 	StoreResult s = st.ListRegions(r.PathArg(0), all);
 	if(!s) { r.Json(Err(s.error), 400); return; }
 	ValueArray rows;
-	for(const Region& rg : all) {
-		ValueMap m;
-		m.Add("id", rg.id);
-		m.Add("layer", rg.layer);
-		m.Add("rect", RectValue(rg.rect));
-		m.Add("label", rg.label);
-		m.Add("slot_group", rg.slot_group);
-		m.Add("text_hint", rg.text_hint);
-		m.Add("revision", rg.revision);
-		rows.Add(m);
-	}
+	for(const Region& rg : all)
+		rows.Add(RegionValue(rg));
 	ValueMap out;
 	out.Add("ok", true);
+	out.Add("regions", rows);
+	r.Json(out);
+}
+
+// One frame with everything the canvas needs: layers, window class geometry, image metadata and regions.
+static void FrameDetail(WebRequest& r)
+{
+	if(!RequireRole(r)) return;
+	AnnotateStore st(r.Site().id, r.Site().data_root);
+	Frame f;
+	StoreResult s = st.GetFrame(r.PathArg(0), f);
+	if(!s) { r.Json(Err(s.error), ErrorCode(s)); return; }
+	WindowClass wc;
+	StoreResult sw = st.GetWindowClass(f.window_class, wc);
+	if(!sw) { r.Json(Err(sw.error), ErrorCode(sw)); return; }
+	Vector<Region> all;
+	StoreResult lr = st.ListRegions(f.id, all);
+	if(!lr) { r.Json(Err(lr.error), 400); return; }
+	ValueMap fm;
+	fm.Add("id", f.id);
+	fm.Add("window_class", f.window_class);
+	fm.Add("image_blob", f.image_blob);
+	fm.Add("content_type", f.content_type);
+	fm.Add("revision", f.revision);
+	ValueArray layers;
+	for(const FrameLayer& l : f.layers) {
+		ValueMap lm;
+		lm.Add("id", l.id);
+		lm.Add("name", l.name);
+		lm.Add("visible", l.visible);
+		layers.Add(lm);
+	}
+	fm.Add("layers", layers);
+	ValueMap wm;
+	wm.Add("id", wc.id);
+	wm.Add("name", wc.name);
+	wm.Add("width", wc.width);
+	wm.Add("height", wc.height);
+	ValueArray anchors;
+	for(AnnPoint p : wc.anchors)
+		anchors.Add(PointValue(p));
+	wm.Add("anchors", anchors);
+	ValueMap im;
+	im.Add("blob", f.image_blob);
+	im.Add("width", wc.width);
+	im.Add("height", wc.height);
+	im.Add("content_type", f.content_type);
+	if(f.image_blob.GetCount()) {
+		BlobStore blobs(r.Site().id, r.Site().data_root, BlobCollection, BlobStore::DefaultMaxBytes);
+		BlobRecord meta;
+		if(blobs.Meta(f.image_blob, meta)) {
+			if(meta.width > 0 && meta.height > 0) {
+				im.Set("width", meta.width);
+				im.Set("height", meta.height);
+			}
+			im.Add("byte_size", (int)meta.byte_size);
+		}
+	}
+	ValueArray rows;
+	for(const Region& rg : all)
+		rows.Add(RegionValue(rg));
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("frame", fm);
+	out.Add("window_class", wm);
+	out.Add("image", im);
 	out.Add("regions", rows);
 	r.Json(out);
 }
@@ -185,10 +259,35 @@ static void RegionPut(WebRequest& r)
 	AnnotateStore st(r.Site().id, r.Site().data_root);
 	StoreResult s = st.PutRegion(rg, RevisionOf(r));
 	if(!s) { r.Json(Err(s.error), ErrorCode(s)); return; }
+	Region saved;
+	st.GetRegion(rg.id, saved);
 	ValueMap out;
 	out.Add("ok", true);
 	out.Add("id", rg.id);
+	out.Add("revision", saved.revision);
 	r.Json(out, 201);
+}
+
+static void RegionDelete(WebRequest& r)
+{
+	if(!RequireRole(r)) return;
+	Value v;
+	try {
+		v = ParseJSON(r.Body());
+	}
+	catch(Exc&) {
+		r.Json(Err("body is not JSON"), 400);
+		return;
+	}
+	if(!v.Is<ValueMap>()) { r.Json(Err("body must be an object"), 400); return; }
+	String id = String(ValueMap(v)["id"]);
+	AnnotateStore st(r.Site().id, r.Site().data_root);
+	StoreResult s = st.DeleteRegion(id, r.Param("revision"));
+	if(!s) { r.Json(Err(s.error), ErrorCode(s)); return; }
+	ValueMap out;
+	out.Add("ok", true);
+	out.Add("id", id);
+	r.Json(out);
 }
 
 static void OpSnap(WebRequest& r)
@@ -380,6 +479,55 @@ static void PageIndex(WebRequest& r)
 	WebAppRenderPage(r, AnnotateBrand, "Frames", h);
 }
 
+extern const char *AnnotateScript();
+
+static void ScriptRoute(WebRequest& r)
+{
+	r.Plain(AnnotateScript(), "application/javascript; charset=UTF-8");
+}
+
+static const char *CanvasStyle = R"(<style>
+.an-wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;margin-bottom:16px}
+@media(max-width:1000px){.an-wrap{grid-template-columns:1fr}}
+.an-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.an-bar button{padding:4px 10px}
+.an-bar button.on{outline:2px solid #4a8af4;font-weight:bold}
+.an-stage{position:relative;overflow:auto;border:1px solid rgba(128,128,128,.5);background:#222;max-height:80vh}
+#an-canvas{display:block;cursor:crosshair}
+.an-side{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px;font-size:90%}
+.an-side label{display:block;margin:4px 0}
+.an-side input[type=text],.an-side select{width:100%;box-sizing:border-box}
+#an-list{max-height:200px;overflow:auto;margin:4px 0;padding:0;list-style:none}
+#an-list li{cursor:pointer;padding:1px 4px}
+#an-list li.sel{background:rgba(74,138,244,.35)}
+.an-muted{opacity:.7}.an-err{color:#c33}
+</style>)";
+
+static String CanvasMarkup(WebRequest& r, const Frame& f)
+{
+	String h;
+	h << CanvasStyle
+	  << "<div class=\"an-bar\" id=\"an-bar\">"
+	  << "<button data-tool=\"select\" class=\"on\" title=\"V\">Select (V)</button>"
+	  << "<button data-tool=\"bbox\" title=\"B\">BBox (B)</button>"
+	  << "<button data-tool=\"polygon\" title=\"P\">Polygon (P)</button>"
+	  << "<button data-tool=\"delete\" title=\"D / Del\">Delete (D)</button>"
+	  << "<label>Zoom <select id=\"an-zoom\"><option value=\"fit\">fit</option><option value=\"1\">100%</option><option value=\"2\">200%</option></select></label>"
+	  << "<button id=\"an-save\"><b>Save Regions</b></button><button id=\"an-export\">Export crops</button>"
+	  << "<span id=\"an-status\" class=\"an-muted\">loading</span></div>"
+	  << "<div class=\"an-wrap\"><div class=\"an-stage\"><canvas id=\"an-canvas\" width=\"640\" height=\"400\" tabindex=\"0\"></canvas></div>"
+	  << "<div class=\"an-side\"><b>Layers</b><div id=\"an-layers\"></div>"
+	  << "<label>Draw on layer <select id=\"an-active\"></select></label>"
+	  << "<b>Regions</b><ul id=\"an-list\"></ul>"
+	  << "<div id=\"an-edit\" class=\"an-muted\">Select a region to edit it.</div>"
+	  << "<pre id=\"an-manifest\" style=\"display:none;max-height:200px;overflow:auto\"></pre>"
+	  << "<div id=\"an-msg\" class=\"an-err\"></div></div></div>"
+	  << "<script>window.AN={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url(""))
+	  << "\",frame:\"" << WebAppEscape(f.id) << "\"};</script>"
+	  << "<script src=\"" << WebAppEscape(r.Site().Url("js/annotate")) << "\"></script>";
+	return h;
+}
+
 static void PageFrame(WebRequest& r)
 {
 	if(!PageGate(r, "Frame"))
@@ -395,6 +543,7 @@ static void PageFrame(WebRequest& r)
 	Vector<Region> regions;
 	st.ListRegions(f.id, regions);
 	String h;
+	h << CanvasMarkup(r, f);
 	h << "<dl><dt>Window class</dt><dd>" << WebAppEscape(f.window_class) << "</dd>"
 	  << "<dt>Image blob</dt><dd>" << WebAppEscape(f.image_blob) << "</dd>"
 	  << "<dt>Content type</dt><dd>" << WebAppEscape(f.content_type) << "</dd>"
@@ -445,7 +594,10 @@ public:
 		site.Router().Add("POST", "api/window-classes", WindowPut);
 		site.Router().Add("GET", "api/frames", FramesList);
 		site.Router().Add("POST", "api/frames", FramePut);
+		site.Router().Add("GET", "js/annotate", ScriptRoute);
 		site.Router().Add("GET", "api/frames/regions/*", FrameRegions);
+		site.Router().Add("GET", "api/frames/detail/*", FrameDetail);
+		site.Router().Add("POST", "api/regions/delete", RegionDelete);
 		site.Router().Add("POST", "api/frames/export/*", FrameExport);
 		site.Router().Add("POST", "api/regions", RegionPut);
 		site.Router().Add("POST", "api/ops/snap", OpSnap);

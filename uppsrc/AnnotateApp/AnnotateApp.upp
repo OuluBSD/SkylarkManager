@@ -8,4 +8,5 @@ uses
 file
 	AnnotateApp.h,
 	AnnotateApp.cpp,
+	AnnotateScript.cpp,
 	AnnotateAppWeb.icpp;
