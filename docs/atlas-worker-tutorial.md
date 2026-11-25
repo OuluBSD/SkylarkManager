@@ -16,9 +16,9 @@ the plan, and to tell the plan's owner where the plan is wrong.
 - `a.b.999` holds **test gates only**. It is a beta of the next minor version, never a release. A gate says the group's
   work is tested together. Passing a gate means every entry of the gate holds.
 - Version `0.0.0` holds **work items only**, and the tasks needed for the first group. Tasks are never logged in a `.999`.
-- A **task** is a piece of work done by a person or a machine run, such as "Implement OmahaTrainerCLI". A task is logged
+- A **task** is a piece of work done by a person or a machine run, such as "Implement BetaTrainerCLI". A task is logged
   in the version just before the work that needs it, so you can see the workload of each version.
-- A **user action** is one thing a user can do with a feature, such as "train-omaha4 (cli)". Each user action names a
+- A **user action** is one thing a user can do with a feature, such as "train-beta4 (cli)". Each user action names a
   feature or a task. It is an element of its own, with its own entry and outcome.
 
 ## Reading the plan from the command line

@@ -2,7 +2,7 @@
 
 NAMESPACE_UPP
 
-// Browser side of the review grid (PKR ocr_review_server model): crop tiles with action-class buttons, an exact
+// Browser side of the review grid (crop tiles model): crop tiles with action-class buttons, an exact
 // text field, filters, a progress counter and keyboard shortcuts. Decisions are saved at once through
 // POST api/items/decide with the revision the tile was loaded with.
 //   class button   -> accept (when it is the proposed label) or correct, text = canonical text of the class
@@ -17,8 +17,7 @@ var RV = window.RV;
 RV.base = String(RV.base).replace(/\/+$/, '') + '/';
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-var ORDER = ['fold','all_in','small_blind','big_blind','sitout','gain','chance','other'];
-var KEYS = { f:'fold', a:'all_in', s:'small_blind', b:'big_blind', o:'sitout', g:'gain', c:'chance', x:'skip', u:'uncertain' };
+var KEYS = { x:'skip', u:'uncertain' };      // the label shortcuts are added from the labels (key field)
 var S = { labels:[], items:[], byId:{}, current:null, pending:{}, ready:false, chain:{}, errors:{} };
 window.RV_STATE = S;
 function msg(t){ $('rv-msg').textContent = t || ''; }
@@ -35,9 +34,12 @@ async function load(){
 	var lr = await api('api/labels');
 	if(lr.status !== 200){ msg('cannot load labels: ' + lr.status); return; }
 	S.labels = lr.json.labels.slice().sort(function(a, b){
-		var i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id);
-		return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || (a.id < b.id ? -1 : 1);
+		return (a.position || 0) - (b.position || 0) || (a.id < b.id ? -1 : 1);
 	});
+	KEYS = { x:'skip', u:'uncertain' };
+	S.labels.forEach(function(l){ if(l.key && !KEYS[l.key.toLowerCase()]) KEYS[l.key.toLowerCase()] = l.id; });
+	var help = S.labels.filter(function(l){ return l.key; }).map(function(l){ return l.key + ' ' + l.id; }).concat(['x skip', 'u uncertain']).join(', ');
+	if($('rv-keys')) $('rv-keys').textContent = 'keys: ' + help + '; j/k or arrows move, Enter edits the exact text, Esc leaves the field';
 	S.items = [];
 	for(var off = 0;; off += 100){
 		var r = await api('api/items?limit=100&offset=' + off);
@@ -82,7 +84,7 @@ function tileHtml(it){
 	var prop = labelOf(it.proposed_label);
 	h += '<div class="meta small">raw=<span class="ocr-raw">' + esc(JSON.stringify(it.ocr_raw || '')) + '</span> proposed=<a href="#" class="use-proposed">' + esc(prop ? prop.name : '') + '</a></div>';
 	h += '<div class="btnrow">';
-	S.labels.forEach(function(l){ h += '<button class="' + esc(l.id) + (cls === l.id ? ' active' : '') + '" data-cls="' + esc(l.id) + '">' + esc(l.id) + '</button>'; });
+	S.labels.forEach(function(l){ h += '<button class="' + esc(l.id) + (cls === l.id ? ' active' : '') + '"' + (l.color ? ' style="border-color:' + esc(l.color) + '"' : '') + ' data-cls="' + esc(l.id) + '">' + esc(l.id) + '</button>'; });
 	h += '<button class="skip' + (cls === 'skip' ? ' active' : '') + '" data-cls="skip">skip</button>';
 	h += '<button class="uncertain' + (cls === 'uncertain' ? ' active' : '') + '" data-cls="uncertain">?</button>';
 	h += '</div>';
@@ -205,7 +207,7 @@ function setExact(id, v){
 	if(it.status === 'reject') return decide(id, 'reject', '', v);
 	if(it.status === 'uncertain') return decide(id, 'uncertain', '', v);
 	if(!v) return;
-	return decide(id, 'correct', 'other', v);   // PKR: text without a class files the crop under "other"
+	return decide(id, 'correct', 'other', v);   // text without a class files the crop under "other"
 }
 
 function tiles(){ return Array.prototype.slice.call(document.querySelectorAll('#rv-grid .tile')); }

@@ -75,7 +75,7 @@ static void TestDetector()
 		f.Window(140, 90, 960, 640);
 		Vector<WindowBox> v = Detect(f);
 		Check(v.GetCount() == 1 && Near(v[0], 140, 90, 960, 640, 0), "detect: one 960x640 table at (140,90) is found with exact coordinates");
-		Check(v.GetCount() == 1 && v[0].window_class == "PokerStars 960x640" && v[0].ratio == "3:2", "detect: it is named PokerStars 960x640 with ratio 3:2");
+		Check(v.GetCount() == 1 && v[0].window_class == "960x640" && v[0].ratio == "3:2", "detect: it is named 960x640 with ratio 3:2");
 	}
 	// 2. four tables of the four window classes
 	{
@@ -89,14 +89,14 @@ static void TestDetector()
 		if(v.GetCount() == 4) {
 			Check(Near(v[0], 50, 40, 960, 640, 0) && Near(v[1], 2500, 60, 1280, 720, 0) && Near(v[2], 1200, 80, 1024, 768, 0)
 			      || Near(v[0], 50, 40, 960, 640, 0), "detect: the first box is the 960x640 table, exact");
-			int ps = 0, bet = 0, gg = 0, pkr = 0;
+			int c1 = 0, c2 = 0, c3 = 0, c4 = 0;
 			for(const WindowBox& b : v) {
-				ps += b.window_class == "PokerStars 960x640" && Near(b, 50, 40, 960, 640, 0);
-				bet += b.window_class == "Bet365 1024x768" && Near(b, 1200, 80, 1024, 768, 0) && b.ratio == "4:3";
-				gg += b.window_class == "GGPoker 1280x720" && Near(b, 2500, 60, 1280, 720, 0) && b.ratio == "16:9";
-				pkr += b.window_class == "PKR 1920x1080" && Near(b, 60, 900, 1920, 1080, 0) && b.ratio == "16:9";
+				c1 += b.window_class == "960x640" && Near(b, 50, 40, 960, 640, 0);
+				c2 += b.window_class == "1024x768" && Near(b, 1200, 80, 1024, 768, 0) && b.ratio == "4:3";
+				c3 += b.window_class == "1280x720" && Near(b, 2500, 60, 1280, 720, 0) && b.ratio == "16:9";
+				c4 += b.window_class == "1920x1080" && Near(b, 60, 900, 1920, 1080, 0) && b.ratio == "16:9";
 			}
-			Check(ps == 1 && bet == 1 && gg == 1 && pkr == 1, "detect: every table has its exact box, class (PokerStars, Bet365, GGPoker, PKR) and ratio");
+			Check(c1 == 1 && c2 == 1 && c3 == 1 && c4 == 1, "detect: every table has its exact box, class (960x640, 1024x768, 1280x720, 1920x1080) and ratio");
 		}
 	}
 	// 3. two and three tables
@@ -115,7 +115,7 @@ static void TestDetector()
 	{
 		Frame f(1920, 1080);
 		f.Window(100, 100, 200, 120);       // too small
-		f.Window(400, 100, 900, 200);       // too wide for any poker ratio
+		f.Window(400, 100, 900, 200);       // too wide for any common ratio
 		f.Window(100, 500, 299, 400);       // narrower than the minimum width
 		Check(Detect(f).GetCount() == 0, "filter: a 200x120 box, a 900x200 box and a 299-wide box are all dropped");
 		Frame g(1920, 1080);
@@ -148,7 +148,7 @@ static void TestDetector()
 		Frame f(960, 540);
 		f.Window(70, 45, 480, 320);
 		Vector<WindowBox> v = Detect(f, 2.0);
-		Check(v.GetCount() == 1 && Near(v[0], 140, 90, 960, 640, 2) && v[0].window_class == "PokerStars 960x640",
+		Check(v.GetCount() == 1 && Near(v[0], 140, 90, 960, 640, 2) && v[0].window_class == "960x640",
 		      "scale: a window found at half size is reported in source pixels (140,90,960,640)");
 	}
 	// 7. params
@@ -418,7 +418,7 @@ static void TestHttp()
 	GpReply state = GpCall("GET", "/api/state", cookie, csrf, "", form);
 	Check(GpJson(state, 200, st) && (int)ValueMap(st["params"])["threshold"] == 24 && (int)ValueMap(st["params"])["min_w"] == 300
 	      && !(bool)st["is_admin"], "api: state carries the default tuning (threshold 24) and is_admin false for a viewer");
-	Check(GpCall("POST", "/api/feed/start", cookie, csrf, "{\"channel\":\"poker\"}", json).status == 403, "api: starting the feed needs the admin role");
+	Check(GpCall("POST", "/api/feed/start", cookie, csrf, "{\"channel\":\"pattern\"}", json).status == 403, "api: starting the feed needs the admin role");
 	Check(GpCall("POST", "/api/feed/stop", cookie, csrf, "{}", json).status == 403, "api: stopping the feed needs the admin role");
 
 	// stateless detection of a posted frame
@@ -480,8 +480,8 @@ static void TestHttp()
 	if(three) {
 		ValueMap a = wins[0], b = wins[1], c = wins[2];
 		Check(String(a["name"]) == "Table 1" && String(b["name"]) == "Table 2" && String(c["name"]) == "Table 3", "live: they are Table 1, 2, 3");
-		Check(abs((int)a["x"] - 60) <= 6 && abs((int)a["y"] - 40) <= 6 && abs((int)a["w"] - 960) <= 8 && abs((int)a["h"] - 640) <= 8 && String(a["window_class"]) == "PokerStars 960x640",
-		      "live: Table 1 is the 960x640 PokerStars window at (60,40)");
+		Check(abs((int)a["x"] - 60) <= 6 && abs((int)a["y"] - 40) <= 6 && abs((int)a["w"] - 960) <= 8 && abs((int)a["h"] - 640) <= 8 && String(a["window_class"]) == "960x640",
+		      "live: Table 1 is the 960x640 window at (60,40)");
 		Check(abs((int)b["x"] - 1100) <= 6 && abs((int)b["y"] - 60) <= 6 && abs((int)b["w"] - 640) <= 8 && String(b["ratio"]) == "16:9",
 		      "live: Table 2 is the 640x360 window at (1100,60)");
 		Check((int)c["x"] >= 1060 && (int)c["x"] <= 1140 && abs((int)c["y"] - 560) <= 6 && abs((int)c["w"] - 640) <= 8, "live: Table 3 is the moving 640x360 window near (1100,560)");

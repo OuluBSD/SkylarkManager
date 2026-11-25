@@ -1,0 +1,9 @@
+description "VideoFeedApp test: composed videofeed site over HTTP, roles, CSRF, tokens on the VideoServer live port, channels, playback control, metrics\377";
+
+uses
+	Core,
+	VideoFeedApp,
+	WebAppHost;
+
+file
+	VideoFeedAppTests.cpp;

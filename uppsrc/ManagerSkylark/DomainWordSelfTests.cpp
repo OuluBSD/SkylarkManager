@@ -63,7 +63,7 @@ static void CollectScanFiles(const String& dir, Vector<String>& files)
 bool RunDomainWordSelfTests()
 {
 	bool all = true;
-	static const char *const words[] = { "poker", "brownbear", "pkr", "holdem", "omaha", "nlth", "obfu", "seat", "hero", "dealer" };
+	static const char *const words[] = { "poker", "brownbear", "pkr", "holdem", "omaha", "nlth", "obfu", "seat", "hero", "dealer", "pokerstars", "bet365", "ggpoker", "slumbot", "hulhe", "deepcfr" };
 
 	String root = FindSkylarkRepoRoot(GetCurrentDirectory());
 	if(root.IsEmpty())

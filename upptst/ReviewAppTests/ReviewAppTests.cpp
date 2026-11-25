@@ -151,12 +151,21 @@ static bool rv_serve = false;
 static void SeedDemo(EngineSite& site, ReviewQueue& q)
 {
 	int created = 0;
-	Check((bool)q.SeedActionLabels(created) && created == 8, "seed: the eight PKR action classes are created");
+	Vector<ReviewLabel> seed;
+	{
+		static const struct { const char *id, *name; bool text; } kinds[] = {
+			{ "reject", "REJECT", false }, { "escalate", "ESCALATE", false }, { "low", "LOW", false },
+			{ "high", "HIGH", false }, { "defer", "DEFER", false },
+			{ "amount", "amount", true }, { "ratio", "ratio", true }, { "other", "other", true } };
+		int pos = 0;
+		for(const auto& k : kinds) { ReviewLabel l; l.id = k.id; l.name = k.name; l.requires_text = k.text; l.position = ++pos; seed.Add(l); }
+	}
+	Check((bool)q.SeedActionLabels(seed, created) && created == 8, "seed: the eight seed labels are created");
 	int again = -1;
-	Check((bool)q.SeedActionLabels(again) && again == 0, "seed: seeding again creates nothing");
-	static const char *regions[] = { "card_rank", "card_suit", "bet_amount", "dealer_btn", "action_state" };
-	static const char *raws[] = { "7", "h", "12.50", "D", "FOLD", "A", "s", "0.15", "", "ALL IN", "4,3%", "K" };
-	static const char *props[] = { "", "", "other", "", "fold", "", "", "gain", "", "all_in", "chance", "" };
+	Check((bool)q.SeedActionLabels(seed, again) && again == 0, "seed: seeding again creates nothing");
+	static const char *regions[] = { "region_a", "region_b", "region_c", "region_d", "region_e" };
+	static const char *raws[] = { "7", "h", "12.50", "D", "REJECT", "A", "s", "0.15", "", "ESCALATE", "4,3%", "K" };
+	static const char *props[] = { "", "", "other", "", "reject", "", "", "amount", "", "escalate", "ratio", "" };
 	BlobStore blobs(site.id, site.data_root, "review-blobs", BlobStore::DefaultMaxBytes);
 	for(int i = 1; i <= 12; i++) {
 		String id = Format("c%03d", i);
@@ -169,7 +178,7 @@ static void SeedDemo(EngineSite& site, ReviewQueue& q)
 		it.source_ref = "corpus/" + id;
 		it.proposed_label = props[i - 1];
 		it.region = regions[(i - 1) % 5];
-		it.window = (i % 2) ? "PokerStars 960x640" : "GGPoker 1280x720";
+		it.window = (i % 2) ? "960x640" : "1280x720";
 		it.count = i * 3;
 		it.ocr_raw = raws[i - 1];
 		Check((bool)q.Enqueue(it), "seed: item " + id);
@@ -322,14 +331,14 @@ CONSOLE_APP_MAIN
 		      "grid: the page has the grid, the region filter, the two checkboxes, jump and progress");
 		Check(RvCall("GET", "/", "", "", "", form).body.Find("id=\"rv-grid\"") < 0, "grid: without a session there is no grid");
 		RvReply js = RvCall("GET", "/js/review", cookie, csrf, "", form);
-		Check(js.status == 200 && js.body.Find("api/items/decide") >= 0 && js.body.Find("small_blind") >= 0 && js.body.Find("#a33") < 0,
+		Check(js.status == 200 && js.body.Find("api/items/decide") >= 0 && js.body.Find("data-cls") >= 0 && js.body.Find("#a33") < 0,
 		      "grid: the script route serves the tile script");
 		RvReply table = RvCall("GET", "/table", cookie, csrf, "", form);
 		Check(table.status == 200 && table.body.Find("<th>Item</th>") >= 0 && table.body.Find("c001") >= 0, "grid: the old table view is still at /table");
 
 		ValueMap lst;
 		RvReply items = RvCall("GET", "/api/items?limit=100", cookie, csrf, "", form);
-		Check(RvJson(items, 200, lst) && (int)lst["total"] == 12 && String(ValueMap(ValueArray(lst["items"])[2])["region"]) == "bet_amount"
+		Check(RvJson(items, 200, lst) && (int)lst["total"] == 12 && String(ValueMap(ValueArray(lst["items"])[2])["region"]) == "region_c"
 		      && String(ValueMap(ValueArray(lst["items"])[0])["ocr_raw"]) == "7" && (int)ValueMap(ValueArray(lst["items"])[0])["count"] == 3,
 		      "grid: items carry region, window, count and the raw OCR text");
 		RvReply labs = RvCall("GET", "/api/labels", cookie, csrf, "", form);
@@ -348,24 +357,24 @@ CONSOLE_APP_MAIN
 			(void)out;
 		};
 		ValueMap d;
-		// fold button on c005 (proposed fold): accept with the canonical text
-		RvReply d1 = Decide("c005", "accept", "fold", "FOLD", Rev("c005"), d);
-		Check(RvJson(d1, 200, d) && String(d["status"]) == "accept" && String(d["label"]) == "fold" && String(d["text"]) == "FOLD"
-		      && String(d["reviewer"]).GetCount(), "tile: the fold button accepts the proposal with the canonical text");
-		// big_blind on c001 (no proposal): correct
-		RvReply d2 = Decide("c001", "correct", "big_blind", "BIG BLIND", Rev("c001"), d);
-		Check(RvJson(d2, 200, d) && String(d["status"]) == "correct" && String(d["label"]) == "big_blind", "tile: big_blind on an item without a proposal is a correction");
+		// reject button on c005 (proposed reject): accept with the canonical text
+		RvReply d1 = Decide("c005", "accept", "reject", "REJECT", Rev("c005"), d);
+		Check(RvJson(d1, 200, d) && String(d["status"]) == "accept" && String(d["label"]) == "reject" && String(d["text"]) == "REJECT"
+		      && String(d["reviewer"]).GetCount(), "tile: the reject button accepts the proposal with the canonical text");
+		// high on c001 (no proposal): correct
+		RvReply d2 = Decide("c001", "correct", "high", "HIGH", Rev("c001"), d);
+		Check(RvJson(d2, 200, d) && String(d["status"]) == "correct" && String(d["label"]) == "high", "tile: high on an item without a proposal is a correction");
 		// gain without text refused, with text accepted
-		RvReply d3 = Decide("c008", "accept", "gain", "", Rev("c008"), d);
+		RvReply d3 = Decide("c008", "accept", "amount", "", Rev("c008"), d);
 		Check(d3.status == 400 && d3.body.Find("requires text") >= 0, "tile: gain without the exact text is refused");
-		RvReply d4 = Decide("c008", "accept", "gain", "+0.15", Rev("c008"), d);
+		RvReply d4 = Decide("c008", "accept", "amount", "+0.15", Rev("c008"), d);
 		Check(RvJson(d4, 200, d) && String(d["text"]) == "+0.15", "tile: gain with +0.15 is saved");
 		// text edit keeps the label and advances the revision
 		String before = String(d["revision"]);
-		RvReply d5 = Decide("c008", "accept", "gain", "+0.25", before, d);
+		RvReply d5 = Decide("c008", "accept", "amount", "+0.25", before, d);
 		Check(RvJson(d5, 200, d) && String(d["text"]) == "+0.25" && String(d["revision"]) != before, "tile: editing the exact text re-saves under the new revision");
 		// stale revision
-		RvReply d6 = Decide("c008", "accept", "gain", "+0.30", before, d);
+		RvReply d6 = Decide("c008", "accept", "amount", "+0.30", before, d);
 		Check(d6.status == 409, "tile: a stale revision is a 409 conflict");
 		// skip = reject
 		RvReply d7 = Decide("c009", "reject", "", "", Rev("c009"), d);

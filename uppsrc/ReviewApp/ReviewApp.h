@@ -22,10 +22,13 @@ struct ReviewLabel : Moveable<ReviewLabel> {
 	String id;
 	String name;
 	bool   requires_text = false;
+	String key;               // optional one-character keyboard shortcut of the grid
+	String color;             // optional CSS colour of the button border (#rgb / #rrggbb)
+	int    position = 0;      // order of the buttons, then id
 	String revision;          // from the envelope; not stored in the data
 
 	void Jsonize(JsonIO& io) {
-		io("id", id)("name", name)("requires_text", requires_text);
+		io("id", id)("name", name)("requires_text", requires_text)("key", key)("color", color)("position", position);
 	}
 };
 
@@ -78,10 +81,12 @@ public:
 	// Labels. expected_revision is RecordAbsent() for a new label, else the current revision.
 	StoreResult PutLabel(const ReviewLabel& label, const String& expected_revision);
 	StoreResult GetLabel(const String& id, ReviewLabel& out);
-	// Creates the PKR action classes (fold, all_in, small_blind, big_blind, sitout, gain, chance, other)
-	// that are missing from the label set. The canonical text of a class is its name; gain, chance and
-	// other require the exact text. Existing labels are left alone. Returns how many were created.
-	StoreResult SeedActionLabels(int& created);
+	// Creates the labels of a seed set that are missing from the label set. Existing labels are left alone.
+	// Returns how many were created.
+	StoreResult SeedActionLabels(const Vector<ReviewLabel>& seed, int& created);
+	// The seed set is the JSON file named by REVIEW_LABEL_SEED: an array of {"id","name","requires_text"}.
+	// False with an error when it is not set, unreadable or empty.
+	static bool LoadLabelSeed(Vector<ReviewLabel>& seed, String& error);
 	StoreResult ListLabels(Vector<ReviewLabel>& out);
 
 	// Adds an open item. The item id must be new; the proposed label, when set, must be a known label.

@@ -199,7 +199,7 @@ static bool TaskHidden(const Vector<String>& hidden, const Vector<String>& eleme
     return true;
 }
 
-// The element names a task links to, joined: "Omaha4Trainer, Omaha5Trainer".
+// The element names a task links to, joined: "Beta4Trainer, Beta5Trainer".
 static String TaskNames(const AtlasMap& head, const Vector<String>& elements)
 {
     String out;

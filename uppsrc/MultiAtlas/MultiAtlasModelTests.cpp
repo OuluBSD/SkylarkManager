@@ -169,9 +169,9 @@ void RunMultiAtlasModelTests()
 	MultiAtlasCheckTest(MultiAtlasParseContract("tested:0.1", contract, contract_error) &&
 	                    contract.track_id.IsEmpty() && contract.family_kind == "tested",
 	                    "tested literal parses as a local atom");
-	MultiAtlasCheckTest(MultiAtlasParseContract("ai:artifact:nlth_checkpoint", contract, contract_error) &&
+	MultiAtlasCheckTest(MultiAtlasParseContract("ai:artifact:sample_checkpoint", contract, contract_error) &&
 	                    contract.track_id == "ai" && contract.family_kind == "artifact" &&
-	                    contract.atom_name == "artifact:nlth_checkpoint",
+	                    contract.atom_name == "artifact:sample_checkpoint",
 	                    "artifact literal resolves its cross-track namespace");
 	MultiAtlasCheckTest(MultiAtlasParseContract("vision:done:VsmFrameSource", contract, contract_error) &&
 	                    contract.track_id == "vision" && contract.family_kind == "done" &&

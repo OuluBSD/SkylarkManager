@@ -1,0 +1,257 @@
+#include "VideoFeedApp.h"
+#include <WebAppHost/WebAppHost.h>
+
+NAMESPACE_UPP
+
+// WebApp "videofeed" (port 18440): browser playback of the VideoServer live stream.
+// Roles: viewer (watch, speed / pause / step) and admin (also: channel selection, stop).
+// Every JSON route and the page need one of the two roles; mutations carry the engine's CSRF token.
+
+static const char *VideoFeedBrand = "VideoFeed";
+
+static bool HasRole(WebRequest& r, const char *role)
+{
+	return r.HasUser() && FindIndex(r.User().roles, String(role)) >= 0;
+}
+
+static bool IsViewer(WebRequest& r) { return HasRole(r, "viewer") || HasRole(r, "admin"); }
+static bool IsAdmin(WebRequest& r) { return HasRole(r, "admin"); }
+
+static ValueMap Err(const String& error)
+{
+	ValueMap e;
+	e.Add("ok", false);
+	e.Add("error", error);
+	return e;
+}
+
+static bool RequireViewer(WebRequest& r)
+{
+	if(IsViewer(r)) return true;
+	r.Json(Err("viewer or admin role required"), r.HasUser() ? 403 : 401);
+	return false;
+}
+
+static bool RequireAdmin(WebRequest& r)
+{
+	if(IsAdmin(r)) return true;
+	r.Json(Err("admin role required"), r.HasUser() ? 403 : 401);
+	return false;
+}
+
+static bool ReadJson(WebRequest& r, ValueMap& out)
+{
+	try {
+		Value v = ParseJSON(r.Body());
+		if(!v.Is<ValueMap>()) return false;
+		out = v;
+		return true;
+	}
+	catch(Exc&) {
+		return false;
+	}
+}
+
+static ValueArray StringsToArray(const Vector<String>& v)
+{
+	ValueArray a;
+	for(const String& s : v) a.Add(s);
+	return a;
+}
+
+// Snapshot of the service state for the page: whether the server runs, what it plays, the current playback
+// control values, and the access token plus ports the browser needs for the direct stream URLs.
+static ValueMap StateValue(WebRequest& r, bool probe)
+{
+	VideoFeedService& s = VideoFeedService::The();
+	ValueMap m;
+	m.Add("ok", true);
+	m.Add("available", s.ServerAvailable());
+	bool running = s.IsRunning();
+	m.Add("running", running);
+	m.Add("channel", s.Channel());
+	m.Add("arg", s.Arg());
+	m.Add("error", s.LastError());
+	m.Add("is_admin", IsAdmin(r));
+	ValueArray chs;
+	for(const VideoFeedChannel& c : VideoFeedService::Channels()) {
+		ValueMap cm;
+		cm.Add("id", c.id);
+		cm.Add("title", c.title);
+		chs.Add(cm);
+	}
+	m.Add("channels", chs);
+	m.Add("files", StringsToArray(s.ListMedia()));
+	m.Add("cameras", StringsToArray(s.ListCameras()));
+	m.Add("http_port", s.HttpPort());
+	m.Add("app", VideoFeedService::AppName());
+	m.Add("stream", VideoFeedService::StreamName());
+	if(running) {
+		m.Add("token", s.Token());
+		if(probe) {
+			String error;
+			String body = s.Control("info", String(), error);
+			Value v;
+			try { v = ParseJSON(body); } catch(Exc&) {}
+			if(v.Is<ValueMap>()) {
+				ValueMap c = v;
+				m.Add("speed", c["speed"]);
+				m.Add("paused", c["paused"]);
+				m.Add("pending_steps", c["pending_steps"]);
+				m.Add("source", c["source"]);
+			}
+			String serr;
+			String st = s.Status(serr);
+			bool ready = false;
+			try {
+				Value sv = ParseJSON(st);
+				ready = sv.Is<ValueMap>() && (int64)((ValueMap)sv)["frames_fed"] > 5 && (int64)((ValueMap)sv)["flv_video_tags"] > 2 &&
+				        (int64)((ValueMap)sv)["mjpeg_frames"] > 0;
+			} catch(Exc&) {}
+			m.Add("ready", ready);
+		}
+	}
+	return m;
+}
+
+static void ApiState(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	VideoFeedService& s = VideoFeedService::The();
+	if(!s.IsRunning() && r.Param("autostart") != "0" && s.ServerAvailable()) {
+		String error;
+		s.Start("pattern", String(), error);      // viewers always get the test pattern; other channels need an admin
+	}
+	r.Json(StateValue(r, true));
+}
+
+static void ApiChannel(WebRequest& r)
+{
+	if(!RequireAdmin(r)) return;
+	ValueMap b;
+	if(!ReadJson(r, b)) { r.Json(Err("body must be a JSON object"), 400); return; }
+	String error;
+	if(!VideoFeedService::The().Start(String(b["channel"]), String(b["arg"]), error)) {
+		r.Json(Err(error), 400);
+		return;
+	}
+	r.Json(StateValue(r, false), 202);
+}
+
+static void ApiStop(WebRequest& r)
+{
+	if(!RequireAdmin(r)) return;
+	VideoFeedService::The().Stop();
+	r.Json(StateValue(r, false));
+}
+
+static void ApiControl(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	ValueMap b;
+	if(!ReadJson(r, b)) { r.Json(Err("body must be a JSON object"), 400); return; }
+	String error;
+	String body = VideoFeedService::The().Control(String(b["cmd"]), b["value"].IsNull() ? String() : AsString(b["value"]), error);
+	if(body.IsEmpty()) { r.Json(Err(error), 400); return; }
+	r.Plain(body, "application/json; charset=UTF-8");
+}
+
+static void ApiStats(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	String error;
+	String body = VideoFeedService::The().Status(error);
+	if(body.IsEmpty()) { r.Json(Err(error), 503); return; }
+	r.Plain(body, "application/json; charset=UTF-8");
+}
+
+static void ApiToken(WebRequest& r)
+{
+	if(!RequireViewer(r)) return;
+	VideoFeedService& s = VideoFeedService::The();
+	if(!s.IsRunning()) { r.Json(Err("video server is not running"), 503); return; }
+	ValueMap m;
+	m.Add("ok", true);
+	m.Add("token", s.Token());
+	r.Json(m);
+}
+
+static const char *PageStyle = R"(<style>
+.vf-grid{display:grid;grid-template-columns:minmax(320px,2fr) minmax(260px,1fr);gap:16px}
+@media(max-width:900px){.vf-grid{grid-template-columns:1fr}}
+.vf-stage{background:#000;border-radius:6px;min-height:240px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.vf-stage canvas,.vf-stage img,.vf-stage video{max-width:100%;height:auto;display:block}
+.vf-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.vf-row button,.vf-row select,.vf-row input{padding:6px 10px}
+.vf-row button.on{outline:2px solid #4a9eff}
+.vf-tabs button.on{font-weight:bold}
+table.vf-stats td{padding:2px 8px 2px 0}
+table.vf-stats td:first-child{opacity:.7}
+#vf-msg{min-height:1.4em}
+.vf-badge{font-size:.8em;padding:1px 6px;border-radius:8px;background:#333;color:#eee}
+</style>)";
+
+static String PageBody(WebRequest& r)
+{
+	String h;
+	h << PageStyle
+	  << "<div class=\"vf-grid\"><div>"
+	  << "<div class=\"vf-row vf-tabs\" id=\"vf-modes\">View: "
+	  << "<button data-mode=\"canvas\">Canvas</button><button data-mode=\"mjpeg\">MJPEG</button><button data-mode=\"hls\">HLS</button>"
+	  << " <span class=\"vf-badge\" id=\"vf-status\">connecting</span></div>"
+	  << "<div class=\"vf-stage\" id=\"vf-stage\"><span id=\"vf-wait\">Starting the video server ...</span></div>"
+	  << "<div class=\"vf-row\" id=\"vf-speed\">Speed: "
+	  << "<button data-speed=\"0.25\">0.25x</button><button data-speed=\"0.5\">0.5x</button><button data-speed=\"1\">1x</button>"
+	  << "<button data-speed=\"2\">2x</button><button data-speed=\"4\">4x</button>"
+	  << " <button id=\"vf-pause\">Pause</button><button id=\"vf-step\">Step</button></div>"
+	  << "<div id=\"vf-msg\"></div></div><div>"
+	  << "<h3>Channel</h3><div class=\"vf-row\"><select id=\"vf-channel\"></select></div>"
+	  << "<div class=\"vf-row\" id=\"vf-arg-row\"></div>"
+	  << "<div class=\"vf-row\"><button id=\"vf-apply\">Apply</button><button id=\"vf-stop\">Stop</button></div>"
+	  << "<h3>Statistics</h3><table class=\"vf-stats\" id=\"vf-stats\"></table></div></div>"
+	  << "<script>window.VF={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url("")) << "\"};</script>"
+	  << "<script src=\"" << WebAppEscape(r.Site().Url("js/videofeed")) << "\"></script>";
+	return h;
+}
+
+static void PageIndex(WebRequest& r)
+{
+	if(!IsViewer(r)) {
+		WebAppRenderPage(r, VideoFeedBrand, "Live video", "<p>A viewer or admin role is required.</p>" + WebAppSignInHint(r));
+		return;
+	}
+	WebAppRenderPage(r, VideoFeedBrand, "Live video", PageBody(r));
+}
+
+// The page script is served by the app itself (no external assets except the optional hls.js loaded on demand).
+extern const char *VideoFeedScript();
+
+static void ScriptRoute(WebRequest& r)
+{
+	r.Plain(VideoFeedScript(), "application/javascript; charset=UTF-8");
+}
+
+class VideoFeedWebApp : public WebApp {
+public:
+	String         Id() const override { return "videofeed"; }
+	String         Title() const override { return "VideoFeed"; }
+	int            DefaultPort() const override { return 18440; }
+	Vector<String> Roles() const override { Vector<String> v; v.Add("viewer"); v.Add("admin"); return v; }
+
+	void Install(EngineSite& site, WebAppContext& ctx) override {
+		site.Router().Add("GET", "", PageIndex);
+		site.Router().Add("GET", "js/videofeed", ScriptRoute);
+		site.Router().Add("GET", "api/state", ApiState);
+		site.Router().Add("GET", "api/stats", ApiStats);
+		site.Router().Add("GET", "api/token", ApiToken);
+		site.Router().Add("POST", "api/channel", ApiChannel);
+		site.Router().Add("POST", "api/stop", ApiStop);
+		site.Router().Add("POST", "api/control", ApiControl);
+	}
+};
+
+INITBLOCK {
+	RegisterWebapp<VideoFeedWebApp>("videofeed");
+}
+
+END_UPP_NAMESPACE

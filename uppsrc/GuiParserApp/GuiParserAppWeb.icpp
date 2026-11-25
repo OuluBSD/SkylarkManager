@@ -4,7 +4,7 @@
 
 NAMESPACE_UPP
 
-// WebApp "guiparser" (port 18450): follows poker table windows in the live video of the VideoFeed service.
+// WebApp "guiparser" (port 18450): follows windows in the live video of the VideoFeed service.
 // Roles: viewer (watch, tune the detector) and admin (also start / stop the feed). Mutations carry the CSRF token.
 
 static const char *GuiParserBrand = "GuiParser";

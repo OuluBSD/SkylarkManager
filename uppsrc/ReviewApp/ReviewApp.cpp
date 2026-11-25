@@ -22,33 +22,71 @@ static bool ValidText(const String& s, int max_len)
 	return s.GetCount() <= max_len && s.Find('\0') < 0;
 }
 
+static bool IsValidColor(const String& c)
+{
+	if(c.IsEmpty()) return true;
+	if((c.GetCount() != 4 && c.GetCount() != 7) || c[0] != '#') return false;
+	for(int i = 1; i < c.GetCount(); i++) if(!IsXDigit(c[i])) return false;
+	return true;
+}
+
 StoreResult ReviewQueue::PutLabel(const ReviewLabel& label, const String& expected_revision)
 {
 	if(!JsonFileStore::ValidId(label.id))
 		return "invalid label id: " + label.id;
 	if(label.name.IsEmpty() || !ValidText(label.name, 200))
 		return "label name is required (at most 200 bytes)";
+	if(label.key.GetCount() > 1 || (label.key.GetCount() == 1 && !IsAlNum(label.key[0])))
+		return "label key must be one letter or digit";
+	if(!IsValidColor(label.color))
+		return "label color must be #rgb or #rrggbb";
 	if(expected_revision.IsEmpty())
 		return "revision required: use the current revision, or RecordAbsent for a new label";
 	String json = StoreAsJson(label), revision;
 	return labels.Put(label.id, json, expected_revision, revision);
 }
 
-StoreResult ReviewQueue::SeedActionLabels(int& created)
+bool ReviewQueue::LoadLabelSeed(Vector<ReviewLabel>& seed, String& error)
 {
-	static const struct { const char *id, *name; bool text; } kinds[] = {
-		{ "fold", "FOLD", false }, { "all_in", "ALL-IN", false }, { "small_blind", "SMALL BLIND", false },
-		{ "big_blind", "BIG BLIND", false }, { "sitout", "SIT OUT", false },
-		{ "gain", "gain", true }, { "chance", "chance", true }, { "other", "other", true } };
+	seed.Clear();
+	String file = GetEnv("REVIEW_LABEL_SEED");
+	if(file.IsEmpty()) { error = "no label seed is configured (REVIEW_LABEL_SEED)"; return false; }
+	Value j;
+	try { j = ParseJSON(LoadFile(file)); }
+	catch(Exc&) { error = "the label seed file is not readable JSON"; return false; }
+	if(!j.Is<ValueArray>()) { error = "the label seed must be a JSON array"; return false; }
+	for(const Value& e : ValueArray(j)) {
+		if(!e.Is<ValueMap>()) continue;
+		ValueMap m = e;
+		ReviewLabel l;
+		l.id = String(m["id"]);
+		l.name = String(m["name"]);
+		l.requires_text = (bool)m["requires_text"];
+		l.key = String(m["key"]);
+		l.color = String(m["color"]);
+		l.position = (int)m["position"];
+		if(l.key.GetCount() > 1 || (l.key.GetCount() == 1 && !IsAlNum(l.key[0]))) l.key.Clear();
+		if(!IsValidColor(l.color)) l.color.Clear();
+		if(!l.id.IsEmpty() && !l.name.IsEmpty()) seed.Add(l);
+	}
+	if(seed.IsEmpty()) { error = "the label seed has no labels"; return false; }
+	return true;
+}
+
+StoreResult ReviewQueue::SeedActionLabels(const Vector<ReviewLabel>& seed, int& created)
+{
 	created = 0;
-	for(const auto& k : kinds) {
+	for(const ReviewLabel& k : seed) {
 		ReviewLabel have;
 		if(GetLabel(k.id, have))
 			continue;
 		ReviewLabel l;
 		l.id = k.id;
 		l.name = k.name;
-		l.requires_text = k.text;
+		l.requires_text = k.requires_text;
+		l.key = k.key;
+		l.color = k.color;
+		l.position = k.position;
 		StoreResult s = PutLabel(l, RecordAbsent());
 		if(!s)
 			return s;

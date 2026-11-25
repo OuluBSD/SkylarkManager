@@ -1,4 +1,4 @@
-description "AssistantApp test: composed assistant site over HTTP, roles, CSRF, presets, analyses through the BrownBear PokerAssistant, hostile input, concurrency\377";
+description "AssistantApp test: composed assistant site over HTTP, roles, CSRF, presets, analyses through a stand-in assistant program, hostile input, concurrencyÿ";
 
 uses
 	Core,

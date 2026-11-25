@@ -153,7 +153,7 @@ static void TestHttpOperations()
 	static Thread host_thread; // lives to process exit: the listener keeps serving until _Exit
 	host_thread.Run(AnnHostMain);
 	if(ann_serve) {
-		// A 960x640 table picture (RGB): green felt, an oval, card and seat boxes, so regions are visible on it.
+		// A 960x640 table picture (RGB): green felt, an oval, card and slot boxes, so regions are visible on it.
 		const int W = 960, H = 640;
 		String img;
 		img.Reserve(W * H * 3);
@@ -166,15 +166,15 @@ static void TestHttpOperations()
 				img.Cat((char)(card ? 240 : oval ? 110 : 40));
 				img.Cat((char)(card ? 230 : oval ? 50 : 30));
 			}
-		WindowClass big = Window("poker960", W, H, AnnPoint(0, 0), AnnPoint(W, 0), AnnPoint(0, H));
-		big.name = "PokerStars 960x640";
-		Check((bool)st.PutWindowClass(big, RecordAbsent()), "serve: window class poker960");
+		WindowClass big = Window("win960", W, H, AnnPoint(0, 0), AnnPoint(W, 0), AnnPoint(0, H));
+		big.name = "960x640";
+		Check((bool)st.PutWindowClass(big, RecordAbsent()), "serve: window class win960");
 		BlobStore blobs(site->id, site->data_root, "annotate-blobs", BlobStore::DefaultMaxBytes);
 		BlobRecord stored;
 		Check((bool)blobs.Put("tbl1", img, "application/x-raw-rgb8", W, H, String(), RecordAbsent(), stored), "serve: image blob");
 		Frame df;
 		df.id = "demo";
-		df.window_class = "poker960";
+		df.window_class = "win960";
 		df.image_blob = "tbl1";
 		df.content_type = "application/x-raw-rgb8";
 		const char *names[] = { "board", "Board", "players", "Players", "pots", "Pots", "buttons", "Buttons" };
@@ -187,8 +187,8 @@ static void TestHttpOperations()
 		struct Seed { const char *id, *layer, *label, *group; int x, y, w, h; };
 		static const Seed seeds[] = {
 			{ "flop1", "board", "flop1", "", 300, 270, 60, 70 }, { "flop2", "board", "flop2", "", 380, 270, 60, 70 },
-			{ "flop3", "board", "flop3", "", 460, 270, 60, 70 }, { "s1name", "players", "seat1_name", "seat1", 420, 520, 120, 24 },
-			{ "s2name", "players", "seat2_name", "seat2", 60, 330, 120, 24 }, { "pot", "pots", "main_pot", "", 430, 220, 100, 24 } };
+			{ "flop3", "board", "flop3", "", 460, 270, 60, 70 }, { "s1name", "players", "slot1_name", "slot1", 420, 520, 120, 24 },
+			{ "s2name", "players", "slot2_name", "slot2", 60, 330, 120, 24 }, { "pot", "pots", "main_pot", "", 430, 220, 100, 24 } };
 		for(const Seed& sd : seeds) {
 			Region rg;
 			rg.id = sd.id; rg.frame = "demo"; rg.layer = sd.layer; rg.label = sd.label; rg.slot_group = sd.group;
@@ -261,7 +261,7 @@ static void TestHttpOperations()
 	      && page.body.Find("js/annotate") >= 0 && page.body.Find("window.AN=") >= 0,
 	      "canvas: the frame page has the canvas, the four tools, Save Regions and Export crops");
 	AnnReply js = AnnCall("GET", "/js/annotate", cookie, csrf, "", "", json);
-	Check(js.status == 200 && js.body.Find("api/regions") >= 0 && js.body.Find("SeatBase") < 0 && js.body.Find("SEAT") >= 0,
+	Check(js.status == 200 && js.body.Find("api/regions") >= 0 && js.body.Find("SeatBase") < 0 && js.body.Find("SLOT") >= 0,
 	      "canvas: the script route serves the editor script");
 	AnnReply nojs = AnnCall("GET", "/frame/f1", "", "", "text/html", "", json);
 	Check(nojs.body.Find("id=\"an-canvas\"") < 0, "canvas: without a session the page has no canvas");
@@ -284,7 +284,7 @@ static void TestHttpOperations()
 	Check(AnnJson(r1, 201, put1) && String(put1["revision"]).GetCount(), "canvas: a new bbox region is saved and answers with its revision");
 	// A polygon region: the rect is its bounding box.
 	AnnReply r2 = AnnCall("POST", "/api/regions", cookie, csrf, "",
-	      "{\"id\":\"rg2\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":50,\"y\":50,\"w\":20,\"h\":30},\"polygon\":[{\"x\":50,\"y\":50},{\"x\":70,\"y\":60},{\"x\":55,\"y\":80}],\"label\":\"seat1_name\",\"slot_group\":\"seat1\",\"text_hint\":\"\"}", json);
+	      "{\"id\":\"rg2\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":50,\"y\":50,\"w\":20,\"h\":30},\"polygon\":[{\"x\":50,\"y\":50},{\"x\":70,\"y\":60},{\"x\":55,\"y\":80}],\"label\":\"slot1_name\",\"slot_group\":\"slot1\",\"text_hint\":\"\"}", json);
 	Check(r2.status == 201, "canvas: a polygon region is saved (status " + AsString(r2.status) + ")");
 	AnnReply r2bad = AnnCall("POST", "/api/regions", cookie, csrf, "",
 	      "{\"id\":\"rg3\",\"frame\":\"f1\",\"layer\":\"players\",\"rect\":{\"x\":0,\"y\":0,\"w\":5,\"h\":5},\"polygon\":[{\"x\":50,\"y\":50},{\"x\":70,\"y\":60},{\"x\":55,\"y\":80}],\"label\":\"x\"}", json);

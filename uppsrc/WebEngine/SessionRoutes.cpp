@@ -92,7 +92,7 @@ static const int   SSO_SUPPRESS_DAYS = 30;
 //   science      reader     author needs science-author; public reads only.
 //   channels     viewer     read-only; no write role exists to grant.
 //   videofeed    viewer     watch the live stream, speed / pause / step; channels and stop need admin.
-//   assistant    viewer     display-only poker suggestions; nothing is written.
+//   assistant    viewer     display-only suggestions of a configured program; nothing is written.
 //   guiparser    viewer     watch the detected table windows and tune the detector; the feed needs admin.
 //   AnnotateApp  annotator  view and edit datasets, window classes, frames and regions.
 //   ReviewApp    reviewer   review dataset labels, window classes and proposals.

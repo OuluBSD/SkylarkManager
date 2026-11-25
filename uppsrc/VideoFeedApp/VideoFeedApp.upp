@@ -1,0 +1,11 @@
+description "VideoFeed: browser playback of the VideoServer live stream (test pattern, camera, file, network stream), playback speed / pause / step control, FrameRetentionRing metrics, WebApp videofeed\377";
+
+uses
+	Core,
+	WebAppHost;
+
+file
+	VideoFeedApp.h,
+	VideoFeedApp.cpp,
+	VideoFeedScript.cpp,
+	VideoFeedAppWeb.icpp;

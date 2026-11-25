@@ -99,7 +99,7 @@ function renderFeed(st){
 	var box = $('gp-feed');
 	var h = '';
 	if(st.is_admin){
-		h += '<div style="margin:8px 0">Feed: <select id="gp-ch"><option value="poker">poker test pattern</option><option value="file">file</option><option value="camera">camera</option><option value="live">stream URL</option></select> ' +
+		h += '<div style="margin:8px 0">Feed: <select id="gp-ch"><option value="pattern">test pattern</option><option value="file">file</option><option value="camera">camera</option><option value="live">stream URL</option></select> ' +
 		     '<span id="gp-arg-box"></span> <button id="gp-start">Start</button> <button id="gp-stop">Stop</button></div>';
 	} else if(!st.feed_running){
 		h += '<p>No video feed is running. An administrator can start one here or in the VideoFeed app.</p>';

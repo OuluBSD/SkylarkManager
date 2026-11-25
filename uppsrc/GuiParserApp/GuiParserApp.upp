@@ -1,4 +1,4 @@
-description "GuiParser: black-background poker table window detector for live video (threshold, connected regions, size/aspect filters, window class match), IoU tracker with smoothing, WebApp guiparser\377";
+description "GuiParser: black-background window detector for live video (threshold, connected regions, size/aspect filters, window class match), IoU tracker with smoothing, WebApp guiparser\377";
 
 uses
 	Core,

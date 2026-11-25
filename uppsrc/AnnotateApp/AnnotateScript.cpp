@@ -5,7 +5,7 @@ NAMESPACE_UPP
 // Browser side of the frame page: a canvas over the frame's raw pixels with the regions drawn on top.
 // Tools follow ConvNetp AnnotateView: Select (move, resize by the corner handles, move polygon vertices),
 // BBox (drag), Polygon (click points, Enter or double click closes, Esc cancels) and Delete.
-// Layers can be shown or hidden here; a seat number in a label or slot group picks the seat colour.
+// Layers can be shown or hidden here; a slot number in a label or slot group picks the slot colour.
 const char *AnnotateScript()
 {
 	return R"JS((function(){
@@ -14,7 +14,7 @@ var AN = window.AN;
 AN.base = String(AN.base).replace(/\/+$/, '') + '/';
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-var SEAT = ['#487ae8','#42b0c9','#3cb67d','#78b44e','#bc983c','#d0763e','#c65a76','#9660c8'];
+var SLOT = ['#487ae8','#42b0c9','#3cb67d','#78b44e','#bc983c','#d0763e','#c65a76','#9660c8'];
 var LAYER = { board:'#e8c040', players:'#487ae8', pots:'#3cb67d', buttons:'#c65a76' };
 var HANDLE = 6, MIN_SIZE = 3;
 
@@ -37,13 +37,13 @@ async function api(path, method, body, query){
 }
 
 // ---------------------------------------------------------------- colours
-function seatOf(rg){
-	var m = /(?:^|[^a-z])(?:seat|s|p|player)[_\- ]?(\d)(?!\d)/i.exec((rg.slot_group || '') + ' ' + (rg.label || ''));
+function slotOf(rg){
+	var m = /(?:^|[^a-z])(?:slot|s|p|item)[_\- ]?(\d)(?!\d)/i.exec((rg.slot_group || '') + ' ' + (rg.label || ''));
 	return m ? parseInt(m[1], 10) : 0;
 }
 function colorOf(rg){
-	var seat = seatOf(rg);
-	if(seat > 0) return SEAT[(seat - 1) % SEAT.length];
+	var slot = slotOf(rg);
+	if(slot > 0) return SLOT[(slot - 1) % SLOT.length];
 	var l = S.layers.filter(function(x){ return x.id === rg.layer; })[0];
 	var key = (l ? l.id + ' ' + l.name : rg.layer).toLowerCase();
 	for(var k in LAYER) if(key.indexOf(k) >= 0) return LAYER[k];

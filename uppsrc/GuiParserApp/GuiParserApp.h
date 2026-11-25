@@ -6,13 +6,14 @@
 NAMESPACE_UPP
 
 // ---------------------------------------------------------------------------
-// GuiParserApp: finds poker table windows in live video.
+// GuiParserApp: finds application windows on a black background in live video.
 //
 // Stage 1 (this version): the windows sit on a black background. A frame is thresholded on luminance, the
 // non-black cells are grouped into connected regions (after a one-cell closing), each region is trimmed to a
-// pixel bounding box, and regions that are too small, not rectangular enough or not of a poker table aspect
-// ratio (4:3, 3:2, 16:10, 16:9) are dropped. A region whose size matches a known window class (PokerStars
-// 960x640, Bet365 1024x768, GGPoker 1280x720, PKR 1920x1080) gets its name.
+// pixel bounding box, and regions that are too small, not rectangular enough or not of a common window aspect
+// ratio (4:3, 3:2, 16:10, 16:9) are dropped. A region whose size matches a known window class (by default
+// 960x640, 1024x768, 1280x720, 1920x1080; GUIPARSER_WINDOW_CLASSES names a JSON file [{"name","w","h"}] that replaces
+// them) gets its name.
 // A tracker keeps window ids ("Table 1", ...) from frame to frame by IoU matching, smooths the coordinates
 // with an exponential average and drops a window only after it was missing for several frames.
 // The service feeds the detector from the live stream of the VideoFeed service (MJPEG of the VideoServer)
@@ -24,7 +25,7 @@ struct DetectParams {
 	int    min_w = 300;            // smallest window, source pixels
 	int    min_h = 200;
 	int    min_area = 60000;       // smallest window area, source pixels squared
-	double aspect_tol = 0.15;      // relative distance to the nearest poker aspect ratio
+	double aspect_tol = 0.15;      // relative distance to the nearest common window aspect ratio
 	double alpha = 0.5;            // tracker smoothing: weight of the new measurement (0.05..1)
 	int    max_missed = 10;        // frames a confirmed window may be missing before it is dropped
 
@@ -42,11 +43,12 @@ struct WindowBox : Moveable<WindowBox> {
 	WindowBox(int x_, int y_, int w_, int h_) : x(x_), y(y_), w(w_), h(h_) {}
 };
 
-struct WindowClassSize {
-	const char *name;
-	int w, h;
+struct WindowClassSize : Moveable<WindowClassSize> {
+	String name;
+	int w = 0, h = 0;
 };
-const WindowClassSize *KnownWindowClasses(int& count);
+// Built-in sizes, or the file named by GUIPARSER_WINDOW_CLASSES (JSON array of {"name","w","h"}) when it is readable.
+const Vector<WindowClassSize>& KnownWindowClasses();
 String MatchWindowClass(int w, int h);   // within 3% on both sides, else empty
 
 // One frame: gray8 pixels (w*h). scale = source pixels per analysis pixel (boxes are returned in source pixels).

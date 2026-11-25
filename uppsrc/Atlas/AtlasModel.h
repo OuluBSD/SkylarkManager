@@ -35,7 +35,7 @@ struct AtlasGoal : Moveable<AtlasGoal> {
 // One thing a user can do with the features a minor group delivers: a CLI command, a GUI control, an API call or an
 // overlay action. Carried by the element that is the group's user-interface block.
 struct AtlasUiAction : Moveable<AtlasUiAction> {
-	String name;      // the action as the user knows it, an id such as train-omaha4
+	String name;      // the action as the user knows it, an id such as train-beta4
 	String text;      // what it does, one line
 	String medium;    // cli | gui | api | overlay
 	String feature;   // the contract feature (its element name) the action exposes

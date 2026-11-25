@@ -1,4 +1,4 @@
-description "Assistant: interactive poker game-state form (heads-up and multiway) and the suggestions of the BrownBear PokerAssistant (DeepCFR, Slumbot, equity), WebApp assistant\377";
+description "Assistant: JSON state form and report of a configured external assistant program, WebApp assistantÿ";
 
 uses
 	Core,

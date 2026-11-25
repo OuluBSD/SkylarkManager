@@ -1550,9 +1550,9 @@ static void FileStoreChecks(const String& scratch)
 // A comment on a warning is stored with its family, reads back, and is removed by its id.
 static void PkgChecks()
 {
-	Check(AtlasPkgValid("") && AtlasPkgValid("DeepCfrTrainer") && AtlasPkgValid("Omaha4Trainer") && AtlasPkgValid("Datasets"),
+	Check(AtlasPkgValid("") && AtlasPkgValid("AlphaTrainer") && AtlasPkgValid("Beta4Trainer") && AtlasPkgValid("Datasets"),
 	      "CapitalCase package names and the empty package are valid");
-	Check(!AtlasPkgValid("deepCfr") && !AtlasPkgValid("Deep-Cfr") && !AtlasPkgValid("Deep Cfr") && !AtlasPkgValid("_Deep"),
+	Check(!AtlasPkgValid("alphaTrainer") && !AtlasPkgValid("Alpha-Trainer") && !AtlasPkgValid("Alpha Trainer") && !AtlasPkgValid("_Alpha"),
 	      "a package name that is not CapitalCase is refused");
 	AtlasMap m = SmallMap();
 	m.elements[0].pkg = "lowercase";

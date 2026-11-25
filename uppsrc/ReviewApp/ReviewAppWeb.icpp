@@ -144,6 +144,9 @@ static void LabelsList(WebRequest& r)
 		m.Add("id", l.id);
 		m.Add("name", l.name);
 		m.Add("requires_text", l.requires_text);
+		m.Add("key", l.key);
+		m.Add("color", l.color);
+		m.Add("position", l.position);
 		m.Add("revision", l.revision);
 		rows.Add(m);
 	}
@@ -158,7 +161,10 @@ static void LabelsSeed(WebRequest& r)
 	if(!HasRole(r, AdminRoles())) { r.Json(Err("admin role required"), r.HasUser() ? 403 : 401); return; }
 	ReviewQueue q(r.Site().id, r.Site().data_root);
 	int created = 0;
-	StoreResult s = q.SeedActionLabels(created);
+	Vector<ReviewLabel> seed;
+	String seed_error;
+	if(!ReviewQueue::LoadLabelSeed(seed, seed_error)) { r.Json(Err(seed_error), 400); return; }
+	StoreResult s = q.SeedActionLabels(seed, created);
 	if(!s) { r.Json(Err(s.error), 400); return; }
 	ValueMap out;
 	out.Add("ok", true);
@@ -174,6 +180,9 @@ static void LabelPut(WebRequest& r)
 	l.id = r.Param("id");
 	l.name = r.Param("name");
 	l.requires_text = r.Param("requires_text") == "1" || r.Param("requires_text") == "true";
+	l.key = r.Param("key");
+	l.color = r.Param("color");
+	l.position = atoi(r.Param("position"));
 	String revision = r.Param("revision");
 	StoreResult s = q.PutLabel(l, revision.IsEmpty() ? String(RecordAbsent()) : revision);
 	if(!s) { r.Json(Err(s.error), ErrorCode(s)); return; }
@@ -259,10 +268,6 @@ static const char *GridStyle = R"(<style>
 .rv-root .meta{margin:4px 0;word-break:break-all}
 .rv-root .small{color:#888;font-size:12px}
 .rv-root .btnrow{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.rv-root button.fold{border-color:#a33}.rv-root button.all_in{border-color:#f83}
-.rv-root button.small_blind,.rv-root button.big_blind{border-color:#fc3}
-.rv-root button.sitout{border-color:#a8a}.rv-root button.gain{border-color:#3a3}
-.rv-root button.chance{border-color:#8cf}.rv-root button.other{border-color:#888}
 .rv-root button.skip{border-color:#555;color:#999}.rv-root button.uncertain{border-color:#ca3;color:#ca3}
 .rv-root .err{color:#f66;font-size:12px}
 #rv-progress{font-size:15px}
@@ -281,8 +286,7 @@ static void PageGrid(WebRequest& r)
 	  << "<label class=\"small\">auto-advance <input type=\"checkbox\" id=\"rv-advance\"></label> "
 	  << "<label class=\"small\">jump <input type=\"number\" id=\"rv-jump\" min=\"1\" style=\"width:80px\"></label> "
 	  << "<a class=\"small\" href=\"" << WebAppEscape(r.Site().Url("table")) << "\">table view</a>"
-	  << "<div class=\"small\">keys: f fold, a all_in, s small_blind, b big_blind, o sitout, g gain, c chance, x skip, u uncertain; "
-	  << "j/k or arrows move, Enter edits the exact text, Esc leaves the field</div>"
+	  << "<div class=\"small\" id=\"rv-keys\"></div>"
 	  << "<div id=\"rv-msg\" class=\"err\"></div></div>"
 	  << "<div class=\"grid\" id=\"rv-grid\"></div></div>"
 	  << "<script>window.RV={csrf:\"" << WebAppEscape(r.CsrfToken()) << "\",base:\"" << WebAppEscape(r.Site().Url(""))

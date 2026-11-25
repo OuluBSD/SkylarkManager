@@ -37,22 +37,48 @@ bool DetectParams::Set(const String& name, double v, String& error)
 	return true;
 }
 
-static const WindowClassSize known_classes[] = {
-	{ "PokerStars 960x640", 960, 640 },
-	{ "Bet365 1024x768", 1024, 768 },
-	{ "GGPoker 1280x720", 1280, 720 },
-	{ "PKR 1920x1080", 1920, 1080 },
-};
-
-const WindowClassSize *KnownWindowClasses(int& count)
+static void AddClass(Vector<WindowClassSize>& v, const String& name, int w, int h)
 {
-	count = (int)(sizeof(known_classes) / sizeof(known_classes[0]));
-	return known_classes;
+	WindowClassSize& c = v.Add();
+	c.name = name; c.w = w; c.h = h;
+}
+
+static Vector<WindowClassSize> LoadClasses()
+{
+	Vector<WindowClassSize> v;
+	String file = GetEnv("GUIPARSER_WINDOW_CLASSES");
+	if(!file.IsEmpty()) {
+		try {
+			Value j = ParseJSON(LoadFile(file));
+			if(j.Is<ValueArray>())
+				for(const Value& e : ValueArray(j)) {
+					if(!e.Is<ValueMap>()) continue;
+					ValueMap m = e;
+					int w = (int)m["w"], h = (int)m["h"];
+					String n = m["name"];
+					if(w > 0 && h > 0 && !n.IsEmpty()) AddClass(v, n, w, h);
+				}
+		}
+		catch(Exc&) {}
+	}
+	if(v.IsEmpty()) {
+		AddClass(v, "960x640", 960, 640);
+		AddClass(v, "1024x768", 1024, 768);
+		AddClass(v, "1280x720", 1280, 720);
+		AddClass(v, "1920x1080", 1920, 1080);
+	}
+	return v;
+}
+
+const Vector<WindowClassSize>& KnownWindowClasses()
+{
+	static Vector<WindowClassSize> *v = new Vector<WindowClassSize>(LoadClasses());   // intentionally leaked
+	return *v;
 }
 
 String MatchWindowClass(int w, int h)
 {
-	for(const WindowClassSize& c : known_classes)
+	for(const WindowClassSize& c : KnownWindowClasses())
 		if(abs(w - c.w) <= c.w * 3 / 100 && abs(h - c.h) <= c.h * 3 / 100)
 			return c.name;
 	return String();
