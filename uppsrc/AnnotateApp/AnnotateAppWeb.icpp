@@ -586,7 +586,7 @@ public:
 	int            DefaultPort() const override { return 18430; }
 	Vector<String> Roles() const override { Vector<String> v; v.Add("annotator"); v.Add("admin"); return v; }
 
-	void Install(EngineSite& site, WebAppContext& ctx) override {
+	bool Install(EngineSite& site, WebAppContext& ctx, String& error) override {
 		site.Router().Add("GET", "", PageIndex);
 		site.Router().Add("GET", "frame/*", PageFrame);
 		site.Router().Add("POST", "export", PageExport);
@@ -604,6 +604,7 @@ public:
 		site.Router().Add("POST", "api/ops/rescale", OpRescale);
 		site.Router().Add("POST", "api/ops/extrapolate", OpExtrapolate);
 		InstallBlobRoutes(site, BlobCollection, BlobStore::DefaultMaxBytes, AnnotateRoles, AnnotateRoles);
+		return true;
 	}
 };
 

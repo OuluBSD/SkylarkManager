@@ -302,7 +302,7 @@ public:
 	int            DefaultPort() const override { return 18450; }
 	Vector<String> Roles() const override { Vector<String> v; v.Add("viewer"); v.Add("admin"); return v; }
 
-	void Install(EngineSite& site, WebAppContext& ctx) override {
+	bool Install(EngineSite& site, WebAppContext& ctx, String& error) override {
 		GuiParserService::The().Start();
 		site.Router().Add("GET", "", PageIndex);
 		site.Router().Add("GET", "js/guiparser", ScriptRoute);
@@ -312,6 +312,7 @@ public:
 		site.Router().Add("POST", "api/detect", ApiDetect);
 		site.Router().Add("POST", "api/feed/start", ApiFeedStart);
 		site.Router().Add("POST", "api/feed/stop", ApiFeedStop);
+		return true;
 	}
 };
 

@@ -363,7 +363,7 @@ public:
 	int            DefaultPort() const override { return 18420; }
 	Vector<String> Roles() const override { return ReviewerRoles(); }
 
-	void Install(EngineSite& site, WebAppContext& ctx) override {
+	bool Install(EngineSite& site, WebAppContext& ctx, String& error) override {
 		site.Router().Add("GET", "", PageGrid);
 		site.Router().Add("GET", "table", PageList);
 		site.Router().Add("GET", "js/review", ScriptRoute);
@@ -377,6 +377,7 @@ public:
 		site.Router().Add("GET", "api/labels", LabelsList);
 		site.Router().Add("POST", "api/labels", LabelPut);
 		InstallBlobRoutes(site, "review-blobs", BlobStore::DefaultMaxBytes, "reviewer,admin", "reviewer,admin");
+		return true;
 	}
 };
 
