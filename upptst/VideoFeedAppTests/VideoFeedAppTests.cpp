@@ -152,6 +152,7 @@ CONSOLE_APP_MAIN
 	String scratch = GetTempFileName("VideoFeedApp");
 	RealizeDirectory(scratch);
 	String media = AppendFileName(scratch, "media");
+	String helper_pid;   // network-channel helper VideoServer, stopped at the end
 	RealizeDirectory(media);
 	Run("ffmpeg -nostdin -v error -y -f lavfi -i testsrc=size=160x120:rate=10:duration=30 -pix_fmt yuv420p " + AppendFileName(media, "clip.mp4"));
 	setenv("VIDEOFEED_MEDIA_DIR", media, 1);
@@ -343,6 +344,8 @@ CONSOLE_APP_MAIN
 		                    AppendFileName(scratch, "helper.pid") + " )";
 		system(helper_cmd);
 		Sleep(2500);
+		// Read the pid now: helper.pid is no longer in scratch when the run ends.
+		helper_pid = TrimBoth(LoadFile(AppendFileName(scratch, "helper.pid")));
 		r = App("POST", "/api/channel", admin.cookie, admin.csrf, "{\"channel\":\"live\",\"arg\":\"rtmp://127.0.0.1:18461/live/" + pat + "\"}");
 		Check(AsJson(r, 202, b) && String(b["channel"]) == "live", "the admin switches to the network live stream channel");
 		Check(WaitReady(admin, 40, ready), "the live stream channel becomes ready");
@@ -419,8 +422,7 @@ CONSOLE_APP_MAIN
 	}
 
 	VideoFeedService::The().Stop();
-	String pid = TrimBoth(LoadFile(AppendFileName(scratch, "helper.pid")));
-	if(!pid.IsEmpty()) system("kill " + pid + " 2>/dev/null");
+	if(!helper_pid.IsEmpty()) system("kill " + helper_pid + " 2>/dev/null");
 	DeleteFolderDeep(scratch);
 	Cout() << "\n" << (checks - failures) << " of " << checks << " checks passed\n";
 	SetExitCode(failures ? 1 : 0);
