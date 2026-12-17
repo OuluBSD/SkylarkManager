@@ -347,6 +347,8 @@ static void PrintWarnings(const Vector<AtlasRoadmapMessage>& findings, const Vec
 	for(const AtlasRoadmapMessage& m : findings) {
 		if(m.severity == "error") {
 			errors++;
+			String id = AtlasWarningId(m);
+			Cout() << "ERROR: id=" << id << " rule=" << m.rule << " text=" << m.text << "\n";
 			continue;
 		}
 		if(m.severity != "warning")
